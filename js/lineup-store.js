@@ -18,20 +18,24 @@ const LINEUP_KEYS = {
 };
 
 const DEFAULT_SAMPLE_M3U = 'https://iptv-org.github.io/iptv/countries/il.m3u';
+const MAX_CACHE_CHARS = 3800000;
 
 class LineupStore {
   constructor(parser) {
     this.parser = parser || new M3UParser();
     this.sources = [];
     this.overrides = {}; // { [channelUid]: { enabled: true/false, customNumber: 12, customName: '' } }
+    this.overridesCount = 0;
     this.rawChannels = []; // All parsed channels from all enabled sources
     this.compiledChannels = []; // Filtered (enabled) & sorted by customNumber
+    this._compiledDirty = true;
     this.discoveredEpgUrls = [];
     this.channelById = Object.create(null);
     this.channelByNumber = Object.create(null);
     this.favoritesMap = Object.create(null);
     this.recentChannelIds = [];
     this._pendingSaves = Object.create(null);
+    this._lastSavedHashes = Object.create(null);
     this._saveTimer = null;
     this._saveDebounceMs = 350;
     this._lifecycleFlushBound = false;
@@ -46,15 +50,67 @@ class LineupStore {
   _ensureStoreState() {
     if (!Array.isArray(this.sources)) this.sources = [];
     if (!this.overrides || typeof this.overrides !== 'object') this.overrides = {};
+    if (typeof this.overridesCount !== 'number') this.overridesCount = Object.keys(this.overrides).length;
     if (!Array.isArray(this.rawChannels)) this.rawChannels = [];
     if (!Array.isArray(this.compiledChannels)) this.compiledChannels = [];
+    if (typeof this._compiledDirty !== 'boolean') this._compiledDirty = true;
     if (!Array.isArray(this.discoveredEpgUrls)) this.discoveredEpgUrls = [];
     if (!this.channelById || typeof this.channelById !== 'object') this.channelById = Object.create(null);
     if (!this.channelByNumber || typeof this.channelByNumber !== 'object') this.channelByNumber = Object.create(null);
     if (!this.favoritesMap || typeof this.favoritesMap !== 'object') this.favoritesMap = Object.create(null);
     if (!Array.isArray(this.recentChannelIds)) this.recentChannelIds = [];
     if (!this._pendingSaves || typeof this._pendingSaves !== 'object') this._pendingSaves = Object.create(null);
+    if (!this._lastSavedHashes || typeof this._lastSavedHashes !== 'object') this._lastSavedHashes = Object.create(null);
     if (typeof this._saveDebounceMs !== 'number') this._saveDebounceMs = 350;
+  }
+
+  _fnv1aHash(str) {
+    let h = 2166136261;
+    const len = str.length;
+    for (let i = 0; i < len; i++) {
+      h ^= str.charCodeAt(i);
+      h += (h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24);
+    }
+    return (h >>> 0).toString(36);
+  }
+
+  _writeLocalStorageIfDirty(key, serialized) {
+    if (!key || typeof serialized !== 'string' || typeof localStorage === 'undefined') return false;
+    const sig = serialized.length + ':' + this._fnv1aHash(serialized);
+    if (this._lastSavedHashes[key] === sig) {
+      return false;
+    }
+    localStorage.setItem(key, serialized);
+    this._lastSavedHashes[key] = sig;
+    return true;
+  }
+
+  _recountOverrides() {
+    this.overridesCount = this.overrides ? Object.keys(this.overrides).length : 0;
+    return this.overridesCount;
+  }
+
+  getPerfStats() {
+    this._ensureStoreState();
+    return {
+      rawCount: this.rawChannels.length,
+      compiledCount: this.compiledChannels.length,
+      overridesCount: this.overridesCount,
+      pendingSavesCount: Object.keys(this._pendingSaves).length
+    };
+  }
+
+  trimMemoryNow() {
+    this._ensureStoreState();
+    const flushed = this.flushPendingSaves();
+    const hashKeys = Object.keys(this._lastSavedHashes);
+    if (hashKeys.length > 32) {
+      this._lastSavedHashes = Object.create(null);
+    }
+    return {
+      flushed: flushed,
+      compiledCount: this.compiledChannels.length
+    };
   }
 
   _bindLifecycleFlush() {
@@ -113,8 +169,9 @@ class LineupStore {
         if (val === undefined) continue;
         const serialized = typeof val === 'string' ? val : JSON.stringify(val);
         if (typeof localStorage !== 'undefined') {
-          localStorage.setItem(key, serialized);
-          flushed++;
+          if (this._writeLocalStorageIfDirty(key, serialized)) {
+            flushed++;
+          }
         }
       } catch (e) {}
     }
@@ -164,6 +221,7 @@ class LineupStore {
   setChannels(channels, skipCacheSave) {
     this._ensureStoreState();
     this.rawChannels = Array.isArray(channels) ? channels : [];
+    this._compiledDirty = true;
     return this.recompileLineup(Boolean(skipCacheSave));
   }
 
@@ -216,9 +274,7 @@ class LineupStore {
     if (immediate) {
       if (this._pendingSaves) delete this._pendingSaves[LINEUP_KEYS.FAVORITES];
       try {
-        if (typeof localStorage !== 'undefined') {
-          localStorage.setItem(LINEUP_KEYS.FAVORITES, buildFavJson());
-        }
+        this._writeLocalStorageIfDirty(LINEUP_KEYS.FAVORITES, buildFavJson());
       } catch (e) {}
     } else {
       this.schedulePendingSave(LINEUP_KEYS.FAVORITES, buildFavJson, this._saveDebounceMs);
@@ -300,6 +356,7 @@ class LineupStore {
       if (savedOverrides) {
         this.overrides = JSON.parse(savedOverrides) || {};
       }
+      this._recountOverrides();
 
       const savedRecent = localStorage.getItem(LINEUP_KEYS.RECENT_CHANNELS);
       if (savedRecent) {
@@ -330,9 +387,9 @@ class LineupStore {
     delete this._pendingSaves[LINEUP_KEYS.SOURCES];
     delete this._pendingSaves[LINEUP_KEYS.LEGACY_M3U];
     try {
-      localStorage.setItem(LINEUP_KEYS.SOURCES, JSON.stringify(this.sources));
+      this._writeLocalStorageIfDirty(LINEUP_KEYS.SOURCES, JSON.stringify(this.sources));
       if (this.sources.length > 0 && this.sources[0].url) {
-        localStorage.setItem(LINEUP_KEYS.LEGACY_M3U, this.sources[0].url);
+        this._writeLocalStorageIfDirty(LINEUP_KEYS.LEGACY_M3U, this.sources[0].url);
       }
     } catch (e) {}
   }
@@ -345,7 +402,7 @@ class LineupStore {
     }
     delete this._pendingSaves[LINEUP_KEYS.OVERRIDES];
     try {
-      localStorage.setItem(LINEUP_KEYS.OVERRIDES, JSON.stringify(this.overrides));
+      this._writeLocalStorageIfDirty(LINEUP_KEYS.OVERRIDES, JSON.stringify(this.overrides));
     } catch (e) {}
   }
 
@@ -510,22 +567,44 @@ class LineupStore {
   }
 
   _buildCompactCachePayloadJson(cap) {
-    const sliceLen = Math.min(this.rawChannels.length, cap);
-    const compactRaw = [];
-    for (let i = 0; i < sliceLen; i++) {
-      const rawCh = this.rawChannels[i];
-      if (!rawCh || !rawCh.url) continue;
-      compactRaw.push(this.compactChannelForCache(rawCh));
+    let sliceLen = Math.min(this.rawChannels.length, cap);
+    let stripHeavyFields = false;
+
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const compactRaw = [];
+      for (let i = 0; i < sliceLen; i++) {
+        const rawCh = this.rawChannels[i];
+        if (!rawCh || !rawCh.url) continue;
+        const entry = this.compactChannelForCache(rawCh);
+        if (stripHeavyFields) {
+          if (entry.logo && (entry.logo.indexOf('data:') === 0 || entry.logo.length > 256)) {
+            delete entry.logo;
+          }
+          if (entry.sourceName) {
+            delete entry.sourceName;
+          }
+        }
+        compactRaw.push(entry);
+      }
+      const payload = {
+        v: 2,
+        updatedAt: this.lastCacheTimestamp,
+        rawChannels: compactRaw
+      };
+      if (this.discoveredEpgUrls && this.discoveredEpgUrls.length > 0) {
+        payload.discoveredEpgUrls = this.discoveredEpgUrls;
+      }
+      const json = JSON.stringify(payload);
+      if (json.length <= MAX_CACHE_CHARS || sliceLen <= 100) {
+        return json;
+      }
+      if (!stripHeavyFields) {
+        stripHeavyFields = true;
+      } else {
+        sliceLen = Math.max(100, Math.floor(sliceLen * 0.65));
+      }
     }
-    const payload = {
-      v: 2,
-      updatedAt: this.lastCacheTimestamp,
-      rawChannels: compactRaw
-    };
-    if (this.discoveredEpgUrls && this.discoveredEpgUrls.length > 0) {
-      payload.discoveredEpgUrls = this.discoveredEpgUrls;
-    }
-    return JSON.stringify(payload);
+    return '';
   }
 
   saveCachedLineup(defer) {
@@ -538,7 +617,8 @@ class LineupStore {
         const caps = [1500, 800, 400];
         for (let c = 0; c < caps.length; c++) {
           try {
-            return this._buildCompactCachePayloadJson(caps[c]);
+            const json = this._buildCompactCachePayloadJson(caps[c]);
+            if (json) return json;
           } catch (e) {}
         }
         return undefined;
@@ -552,7 +632,10 @@ class LineupStore {
     for (let c = 0; c < caps.length; c++) {
       const cap = caps[c];
       try {
-        localStorage.setItem(LINEUP_KEYS.CACHED_LINEUP, this._buildCompactCachePayloadJson(cap));
+        const json = this._buildCompactCachePayloadJson(cap);
+        if (json) {
+          this._writeLocalStorageIfDirty(LINEUP_KEYS.CACHED_LINEUP, json);
+        }
         return;
       } catch (e) {
         if (c === caps.length - 1) {
@@ -636,6 +719,8 @@ class LineupStore {
       }
     }
     if (removedAny) {
+      this._recountOverrides();
+      this._compiledDirty = true;
       this.saveOverrides();
     }
     return true;
@@ -680,15 +765,14 @@ class LineupStore {
     }
 
     if (changed) {
+      this._recountOverrides();
+      this._compiledDirty = true;
       this.saveOverrides();
     }
   }
 
-  /**
-   * Set per-channel override (visibility or custom channel number)
-   */
-  setChannelOverride(uid, changes) {
-    if (!uid) return;
+  _applySingleOverrideEntry(uid, changes) {
+    const hadExisting = Object.prototype.hasOwnProperty.call(this.overrides, uid);
     const existing = this.overrides[uid] || {};
     const nextEnabled = typeof changes.enabled === 'boolean' ? changes.enabled : (typeof existing.enabled === 'boolean' ? existing.enabled : true);
     const nextNumber = typeof changes.customNumber === 'number' && !isNaN(changes.customNumber) ? changes.customNumber : existing.customNumber;
@@ -697,38 +781,91 @@ class LineupStore {
     const hasCustomNum = typeof nextNumber === 'number' && !isNaN(nextNumber) && nextNumber > 0;
     const hasCustomName = typeof nextName === 'string' && nextName.trim().length > 0;
     if (nextEnabled !== false && !hasCustomNum && !hasCustomName) {
-      delete this.overrides[uid];
-    } else {
-      const entry = { enabled: nextEnabled };
-      if (hasCustomNum) entry.customNumber = nextNumber;
-      if (hasCustomName) entry.customName = nextName;
-      this.overrides[uid] = entry;
+      if (hadExisting) {
+        delete this.overrides[uid];
+        this.overridesCount = Math.max(0, (this.overridesCount || 1) - 1);
+      }
+      return { enabled: true, customNumber: undefined, customName: '' };
+    }
+    const entry = { enabled: nextEnabled };
+    if (hasCustomNum) entry.customNumber = nextNumber;
+    if (hasCustomName) entry.customName = nextName;
+    this.overrides[uid] = entry;
+    if (!hadExisting) {
+      this.overridesCount = (this.overridesCount || 0) + 1;
+    }
+    return entry;
+  }
+
+  /**
+   * Set per-channel override (visibility or custom channel number)
+   */
+  setChannelOverride(uid, changes) {
+    if (!uid || !changes) return;
+    this._ensureStoreState();
+    const compiledCh = this.channelById[String(uid)];
+    const prevNum = compiledCh ? compiledCh.number : -1;
+    const applied = this._applySingleOverrideEntry(uid, changes);
+
+    // O(1) incremental path when only customName changes on an already-visible channel at same number
+    if (
+      compiledCh &&
+      applied.enabled !== false &&
+      (!applied.customNumber || applied.customNumber === prevNum) &&
+      typeof changes.enabled !== 'boolean' &&
+      typeof changes.customNumber !== 'number'
+    ) {
+      const customName = (applied.customName && applied.customName.trim()) ? applied.customName.trim() : '';
+      compiledCh.name = customName || compiledCh.rawName || compiledCh.name;
+      this.saveOverrides(true);
+      this.saveCachedLineup(true);
+      return;
     }
 
+    this._compiledDirty = true;
     this.saveOverrides(true);
     this.recompileLineup(false, true);
+  }
+
+  /**
+   * Batch-applies multiple channel overrides in one pass without intermediate recompiles.
+   */
+  setChannelOverridesBulk(entries) {
+    this._ensureStoreState();
+    if (!entries) return this.compiledChannels;
+    if (Array.isArray(entries)) {
+      for (let i = 0; i < entries.length; i++) {
+        const item = entries[i];
+        if (item && item.uid && item.changes) {
+          this._applySingleOverrideEntry(item.uid, item.changes);
+        }
+      }
+    } else if (typeof entries === 'object') {
+      const keys = Object.keys(entries);
+      for (let i = 0; i < keys.length; i++) {
+        const uid = keys[i];
+        if (uid && entries[uid]) {
+          this._applySingleOverrideEntry(uid, entries[uid]);
+        }
+      }
+    }
+    this._compiledDirty = true;
+    this.saveOverrides(true);
+    return this.recompileLineup(false, true);
   }
 
   /**
    * Enable or disable all channels belonging to a specific M3U source
    */
   setAllSourceChannelsEnabled(sourceId, enabled) {
+    this._ensureStoreState();
     for (let i = 0; i < this.rawChannels.length; i++) {
       const ch = this.rawChannels[i];
       if (ch.sourceId === sourceId) {
-        const existing = this.overrides[ch.uid] || {};
-        const hasCustomNum = typeof existing.customNumber === 'number' && !isNaN(existing.customNumber) && existing.customNumber > 0;
-        const hasCustomName = typeof existing.customName === 'string' && existing.customName.trim().length > 0;
-        if (enabled !== false && !hasCustomNum && !hasCustomName) {
-          delete this.overrides[ch.uid];
-        } else {
-          const entry = { enabled: enabled };
-          if (hasCustomNum) entry.customNumber = existing.customNumber;
-          if (hasCustomName) entry.customName = existing.customName;
-          this.overrides[ch.uid] = entry;
-        }
+        this._applySingleOverrideEntry(ch.uid, { enabled: enabled });
       }
     }
+    this._compiledDirty = true;
     this.saveOverrides(true);
     this.recompileLineup(false, true);
   }
@@ -773,7 +910,20 @@ class LineupStore {
   /**
    * Fetches all enabled M3U sources in parallel, merges them, and applies custom channel selections & numbers.
    */
-  fetchAllSources(onProgress) {
+  fetchAllSources(onProgressOrOpts) {
+    let onProgress = null;
+    let preferChunked = false;
+    let chunkThresholdBytes = 184320;
+    if (typeof onProgressOrOpts === 'function') {
+      onProgress = onProgressOrOpts;
+    } else if (onProgressOrOpts && typeof onProgressOrOpts === 'object') {
+      onProgress = typeof onProgressOrOpts.onProgress === 'function' ? onProgressOrOpts.onProgress : null;
+      preferChunked = Boolean(onProgressOrOpts.preferChunked);
+      if (typeof onProgressOrOpts.chunkThresholdBytes === 'number' && onProgressOrOpts.chunkThresholdBytes > 0) {
+        chunkThresholdBytes = onProgressOrOpts.chunkThresholdBytes;
+      }
+    }
+
     const activeSources = this.sources.filter((s) => s.enabled && s.url && s.url.trim());
     if (activeSources.length === 0) {
       return Promise.reject(new Error('אין מקורות M3U פעילים'));
@@ -800,17 +950,23 @@ class LineupStore {
 
       return textPromise
         .then((text) => {
-          const parsed = this.parser.parse(text, { id: src.id, name: src.name, url: normalizedUrl });
-          if (Array.isArray(parsed.epgUrls)) {
-            for (let i = 0; i < parsed.epgUrls.length; i++) {
-              if (parsed.epgUrls[i]) discoveredEpgSet.add(parsed.epgUrls[i]);
+          const meta = { id: src.id, name: src.name, url: normalizedUrl };
+          const parsePromise = (preferChunked && text && text.length >= chunkThresholdBytes && typeof this.parser.parseChunked === 'function')
+            ? this.parser.parseChunked(text, meta, 6)
+            : Promise.resolve(this.parser.parse(text, meta));
+
+          return parsePromise.then((parsed) => {
+            if (Array.isArray(parsed.epgUrls)) {
+              for (let i = 0; i < parsed.epgUrls.length; i++) {
+                if (parsed.epgUrls[i]) discoveredEpgSet.add(parsed.epgUrls[i]);
+              }
             }
-          }
-          if (parsed.epgUrl) {
-            discoveredEpgSet.add(parsed.epgUrl);
-            if (!discoveredEpgUrl) discoveredEpgUrl = parsed.epgUrl;
-          }
-          return parsed.channels || [];
+            if (parsed.epgUrl) {
+              discoveredEpgSet.add(parsed.epgUrl);
+              if (!discoveredEpgUrl) discoveredEpgUrl = parsed.epgUrl;
+            }
+            return parsed.channels || [];
+          });
         })
         .catch((err) => {
           hadSourceError = true;
@@ -840,6 +996,7 @@ class LineupStore {
 
       if (mergedRaw.length > 0) {
         this.rawChannels = mergedRaw;
+        this._compiledDirty = true;
         this.pruneStaleOverrides(!hadSourceError);
         this.recompileLineup();
       }
@@ -860,14 +1017,18 @@ class LineupStore {
    */
   recompileLineup(skipCacheSave, deferCacheSave) {
     this._ensureStoreState();
+    if (!this._compiledDirty && Array.isArray(this.compiledChannels) && this.compiledChannels.length > 0 && skipCacheSave) {
+      return this.compiledChannels;
+    }
     const visible = [];
     const overrides = this.overrides;
+    const hasOverrides = this.overridesCount > 0;
     for (let i = 0; i < this.rawChannels.length; i++) {
       const raw = this.rawChannels[i];
       if (!raw) continue;
       const uid = raw.uid || raw.id || ((raw.sourceId || 'src') + '_' + (i + 1));
       raw.uid = uid;
-      const ov = overrides[uid];
+      const ov = hasOverrides ? overrides[uid] : null;
       const isEnabled = ov && typeof ov.enabled === 'boolean' ? ov.enabled : true;
 
       const assignedNum = (ov && typeof ov.customNumber === 'number' && ov.customNumber > 0)
@@ -907,10 +1068,12 @@ class LineupStore {
     const collator = this._heCollator;
     visible.sort((a, b) => {
       if (a.number !== b.number) return a.number - b.number;
+      if (a.name === b.name) return 0;
       return collator ? collator.compare(a.name, b.name) : a.name.localeCompare(b.name, 'he');
     });
 
     this.compiledChannels = visible;
+    this._compiledDirty = false;
     this.rebuildChannelIndices();
     if (!skipCacheSave) {
       this.saveCachedLineup(Boolean(deferCacheSave));
@@ -933,11 +1096,14 @@ class LineupStore {
 
     if (configData.overrides && typeof configData.overrides === 'object') {
       this.overrides = configData.overrides;
+      this._recountOverrides();
+      this._compiledDirty = true;
       this.saveOverrides();
     }
 
     if (Array.isArray(configData.rawChannels) && configData.rawChannels.length > 0) {
       this.rawChannels = configData.rawChannels;
+      this._compiledDirty = true;
       this.recompileLineup();
     }
     this.flushPendingSaves();

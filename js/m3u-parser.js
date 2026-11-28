@@ -42,6 +42,7 @@ class M3UParser {
     this.epgUrls = [];
     this._groupInternTable = Object.create(null);
     this._groupInternCount = 0;
+    this._catchupInternTable = Object.create(null);
     this.lastParseStats = { totalParsed: 0, duplicatesSkipped: 0 };
   }
 
@@ -53,6 +54,63 @@ class M3UParser {
     if (typeof this._groupInternCount !== 'number') {
       this._groupInternCount = Object.keys(this._groupInternTable).length;
     }
+    if (!this._catchupInternTable || typeof this._catchupInternTable !== 'object') {
+      this._catchupInternTable = Object.create(null);
+    }
+  }
+
+  /**
+   * Fast ASCII charCode whitespace trimmer returning sliced string without intermediate allocations.
+   */
+  _trimBounds(str, start, end) {
+    if (!str) return '';
+    let s = typeof start === 'number' ? start : 0;
+    let e = typeof end === 'number' ? end : str.length;
+    while (s < e && str.charCodeAt(s) <= 32) s++;
+    while (e > s && str.charCodeAt(e - 1) <= 32) e--;
+    if (s >= e) return '';
+    return (s === 0 && e === str.length) ? str : str.slice(s, e);
+  }
+
+  _internCatchupType(rawType) {
+    if (!rawType) return '';
+    const cached = this._catchupInternTable[rawType];
+    if (cached !== undefined) return cached;
+    const lower = rawType.toLowerCase();
+    const interned = this._catchupInternTable[lower] || this._detachShortString(lower);
+    this._catchupInternTable[rawType] = interned;
+    this._catchupInternTable[lower] = interned;
+    return interned;
+  }
+
+  _computeMonogram(name) {
+    if (!name || typeof name !== 'string') return '?';
+    let c1 = '';
+    let c2 = '';
+    let inWord = false;
+    const len = name.length;
+    for (let i = 0; i < len; i++) {
+      const code = name.charCodeAt(i);
+      const isSep = code <= 32 || code === 45 || code === 47 || code === 124 || code === 46;
+      if (isSep) {
+        inWord = false;
+        continue;
+      }
+      const isAlphaNum =
+        (code >= 48 && code <= 57) ||
+        (code >= 65 && code <= 90) ||
+        (code >= 97 && code <= 122) ||
+        (code >= 0x0590 && code <= 0x05FF);
+      if (!isAlphaNum) continue;
+      if (!c1) {
+        c1 = name.charAt(i).toUpperCase();
+        inWord = true;
+      } else if (!inWord) {
+        c2 = name.charAt(i).toUpperCase();
+        break;
+      }
+    }
+    return c1 ? (c2 ? c1 + c2 : c1) : name.charAt(0).toUpperCase();
   }
 
   /**
@@ -146,18 +204,7 @@ class M3UParser {
     return '';
   }
 
-  /**
-   * Parse M3U content string via single-pass indexOf('\n') scanner
-   * @param {string} content
-   * @param {Object} sourceMeta Optional { id, name, url } for Multi-M3U playlists
-   */
-  parse(content, sourceMeta) {
-    this._ensureParserState();
-    if (!content || typeof content !== 'string') {
-      this.lastParseStats = { totalParsed: 0, duplicatesSkipped: 0 };
-      return { channels: [], categories: [], epgUrl: '', epgUrls: [] };
-    }
-
+  _initParseState(content, sourceMeta) {
     const srcId = (sourceMeta && sourceMeta.id) ? sourceMeta.id : 'src_default';
     const srcName = (sourceMeta && sourceMeta.name) ? sourceMeta.name : 'פלייליסט ראשי';
     const srcUrl = (sourceMeta && sourceMeta.url)
@@ -166,24 +213,35 @@ class M3UParser {
       ? sourceMeta
       : '';
 
-    const channels = [];
-    const categorySet = new Set();
-    const categoryMap = new Map();
     const discoveredEpgSet = new Set();
-    const seenUrls = Object.create(null);
-
-    // If source URL itself is an Xtream Codes get.php URL, auto-derive xmltv.php URL
     const xtreamFromSource = this.deriveXtreamEpgUrl(srcUrl);
     if (xtreamFromSource) {
       discoveredEpgSet.add(xtreamFromSource);
     }
 
-    let currentItem = null;
-    let channelNumber = 1;
-    let lineIndex = 0;
-    let duplicatesSkipped = 0;
-    let pos = 0;
-    const len = content.length;
+    return {
+      content: content,
+      len: content.length,
+      pos: 0,
+      srcId: srcId,
+      srcName: srcName,
+      channels: [],
+      categorySet: new Set(),
+      categoryMap: new Map(),
+      discoveredEpgSet: discoveredEpgSet,
+      seenUrls: Object.create(null),
+      currentItem: null,
+      channelNumber: 1,
+      lineIndex: 0,
+      duplicatesSkipped: 0
+    };
+  }
+
+  _stepParseLines(st, deadlineMs) {
+    const content = st.content;
+    const len = st.len;
+    let pos = st.pos;
+    let linesInSlice = 0;
 
     while (pos < len) {
       let nl = content.indexOf('\n', pos);
@@ -196,73 +254,83 @@ class M3UParser {
       while (e > s && content.charCodeAt(e - 1) <= 32) e--;
       pos = nl + 1;
 
-      const currentLineIdx = lineIndex++;
+      const currentLineIdx = st.lineIndex++;
       if (s >= e) continue;
 
-      const line = content.slice(s, e);
-      const firstChar = line.charCodeAt(0);
+      const firstChar = content.charCodeAt(s);
       if (firstChar === 35) { // '#'
-        // Scan first 30 lines for header EPG attributes
-        if (currentLineIdx < 30 && line.indexOf('=') !== -1) {
-          this._scanHeaderEpgUrls(line, discoveredEpgSet);
-        }
-
-        if (line.indexOf('#EXTINF:') === 0) {
-          currentItem = this.parseExtInf(line, channelNumber, srcId, srcName);
-        } else if (line.indexOf('#EXTGRP:') === 0) {
-          if (currentItem) {
-            const grp = line.slice(8).trim();
-            if (grp) currentItem.group = this.normalizeGroupName(grp);
+        if (currentLineIdx < 30) {
+          const line = content.slice(s, e);
+          if (line.indexOf('=') !== -1) {
+            this._scanHeaderEpgUrls(line, st.discoveredEpgSet);
           }
         }
-      } else {
-        // Stream URL line
-        if (currentItem) {
-          // O(1) hash map deduplication of identical stream URLs during parse
-          if (seenUrls[line]) {
-            duplicatesSkipped++;
-            currentItem = null;
-            continue;
+        if (e - s >= 8 && content.charCodeAt(s + 1) === 69 && content.indexOf('#EXTINF:', s) === s) {
+          st.currentItem = this.parseExtInfRange(content, s, e, st.channelNumber, st.srcId, st.srcName);
+        } else if (e - s >= 8 && content.charCodeAt(s + 1) === 69 && content.indexOf('#EXTGRP:', s) === s) {
+          if (st.currentItem) {
+            const grp = this._trimBounds(content, s + 8, e);
+            if (grp) st.currentItem.group = this.normalizeGroupName(grp);
           }
-          seenUrls[line] = true;
+        }
+      } else if (st.currentItem) {
+        const line = content.slice(s, e);
+        if (st.seenUrls[line]) {
+          st.duplicatesSkipped++;
+          st.currentItem = null;
+        } else {
+          st.seenUrls[line] = true;
+          const item = st.currentItem;
+          item.url = line;
+          item.uid = st.srcId + '::' + this.hashKey(item.name + '|' + line);
+          item.id = item.uid;
+          item.monogram = this._computeMonogram(item.name);
+          item._searchName = item.name.toLowerCase();
+          st.channels.push(item);
 
-          currentItem.url = line;
-          currentItem.uid = srcId + '::' + this.hashKey(currentItem.name + '|' + line);
-          currentItem.id = currentItem.uid;
-          channels.push(currentItem);
-
-          // If no EPG URL found yet, check if stream URL matches Xtream pattern
-          if (discoveredEpgSet.size === 0) {
+          if (st.discoveredEpgSet.size === 0) {
             const xtreamFromStream = this.deriveXtreamEpgFromStreamUrl(line);
             if (xtreamFromStream) {
-              discoveredEpgSet.add(xtreamFromStream);
+              st.discoveredEpgSet.add(xtreamFromStream);
             }
           }
 
-          const group = currentItem.group || 'טלוויזיה חיה';
-          categorySet.add(group);
-          let catList = categoryMap.get(group);
+          const group = item.group || 'טלוויזיה חיה';
+          st.categorySet.add(group);
+          let catList = st.categoryMap.get(group);
           if (!catList) {
             catList = [];
-            categoryMap.set(group, catList);
+            st.categoryMap.set(group, catList);
           }
-          catList.push(currentItem);
+          catList.push(item);
 
-          channelNumber++;
-          currentItem = null;
+          st.channelNumber++;
+          st.currentItem = null;
         }
+      }
+
+      linesInSlice++;
+      if (deadlineMs > 0 && (linesInSlice & 127) === 0 && Date.now() >= deadlineMs) {
+        st.pos = pos;
+        return false;
       }
     }
 
-    this.epgUrls = Array.from(discoveredEpgSet);
+    st.pos = pos;
+    return true;
+  }
+
+  _finishParseState(st) {
+    this.epgUrls = Array.from(st.discoveredEpgSet);
     this.epgUrl = this.epgUrls.length > 0 ? this.epgUrls[0] : '';
-    this.channels = channels;
-    this.categories = Array.from(categorySet);
-    this.categoryMap = categoryMap;
+    this.channels = st.channels;
+    this.categories = Array.from(st.categorySet);
+    this.categoryMap = st.categoryMap;
     this.lastParseStats = {
-      totalParsed: channels.length,
-      duplicatesSkipped: duplicatesSkipped
+      totalParsed: st.channels.length,
+      duplicatesSkipped: st.duplicatesSkipped
     };
+    st.content = null;
 
     return {
       channels: this.channels,
@@ -271,6 +339,52 @@ class M3UParser {
       epgUrl: this.epgUrl,
       epgUrls: this.epgUrls
     };
+  }
+
+  /**
+   * Parse M3U content string via single-pass indexOf('\n') scanner
+   * @param {string} content
+   * @param {Object} sourceMeta Optional { id, name, url } for Multi-M3U playlists
+   */
+  parse(content, sourceMeta) {
+    this._ensureParserState();
+    if (!content || typeof content !== 'string') {
+      this.lastParseStats = { totalParsed: 0, duplicatesSkipped: 0 };
+      return { channels: [], categories: [], epgUrl: '', epgUrls: [] };
+    }
+    const st = this._initParseState(content, sourceMeta);
+    this._stepParseLines(st, 0);
+    return this._finishParseState(st);
+  }
+
+  /**
+   * Frame-budgeted async M3U parser yielding every chunkBudgetMs (default 6ms)
+   * so huge playlists never freeze the webOS UI thread.
+   */
+  parseChunked(content, sourceMeta, chunkBudgetMs, callback) {
+    this._ensureParserState();
+    const budget = (typeof chunkBudgetMs === 'number' && chunkBudgetMs >= 1) ? chunkBudgetMs : 6;
+    if (!content || typeof content !== 'string') {
+      this.lastParseStats = { totalParsed: 0, duplicatesSkipped: 0 };
+      const emptyRes = { channels: [], categories: [], epgUrl: '', epgUrls: [] };
+      if (typeof callback === 'function') callback(emptyRes);
+      return Promise.resolve(emptyRes);
+    }
+
+    const st = this._initParseState(content, sourceMeta);
+    return new Promise((resolve) => {
+      const pump = () => {
+        const done = this._stepParseLines(st, Date.now() + budget);
+        if (!done) {
+          setTimeout(pump, 16);
+          return;
+        }
+        const result = this._finishParseState(st);
+        if (typeof callback === 'function') callback(result);
+        resolve(result);
+      };
+      setTimeout(pump, 0);
+    });
   }
 
   deriveXtreamEpgUrl(m3uUrl) {
@@ -344,6 +458,10 @@ class M3UParser {
   }
 
   parseExtInf(line, number, srcId, srcName) {
+    return this.parseExtInfRange(line, 0, line.length, number, srcId, srcName);
+  }
+
+  parseExtInfRange(line, startPos, endPos, number, srcId, srcName) {
     const item = {
       id: srcId + '_ch_' + number,
       uid: '',
@@ -356,15 +474,12 @@ class M3UParser {
       logo: '',
       group: 'טלוויזיה חיה',
       epgId: '',
-      url: '',
-      catchupType: '',
-      catchupSource: '',
-      catchupDays: 7
+      url: ''
     };
 
-    // Single-pass zero-regex attribute scanner: fast-path key matching + quote/escape fallback
-    const len = line.length;
-    let i = 8; // skip '#EXTINF:'
+    // Single-pass zero-regex attribute scanner directly over [startPos, endPos)
+    const len = endPos;
+    let i = startPos + 8; // skip '#EXTINF:'
     let commaIndex = -1;
 
     while (i < len) {
@@ -396,11 +511,11 @@ class M3UParser {
           if (q === 34 || q === 39) { // '"' or "'"
             const valStart = i + 1;
             const endQ = line.indexOf(q === 34 ? '"' : "'", valStart);
-            if (endQ !== -1) {
-              val = line.slice(valStart, endQ).trim();
+            if (endQ !== -1 && endQ < len) {
+              val = this._trimBounds(line, valStart, endQ);
               i = endQ + 1;
             } else {
-              val = line.slice(valStart).trim();
+              val = this._trimBounds(line, valStart, len);
               i = len;
             }
           } else {
@@ -410,7 +525,7 @@ class M3UParser {
               if (c <= 32 || c === 44) break;
               i++;
             }
-            val = line.slice(valStart, i).trim();
+            val = this._trimBounds(line, valStart, i);
           }
         }
 
@@ -431,15 +546,17 @@ class M3UParser {
           } else if (key === 'tvg-id' || key === 'channel-id') {
             item.epgId = val;
           } else if (key === 'catchup') {
-            item.catchupType = val.toLowerCase();
+            item.catchupType = this._internCatchupType(val);
+            if (item.catchupDays === undefined) item.catchupDays = 7;
           } else if (key === 'catchup-source') {
             item.catchupSource = val;
+            if (item.catchupDays === undefined) item.catchupDays = 7;
           } else if (key === 'catchup-days' || key === 'timeshift' || key === 'tvg-rec') {
             const d = parseInt(val, 10);
             if (!isNaN(d) && d > 0) {
               item.catchupDays = Math.min(7, d);
               if (!item.catchupType) {
-                item.catchupType = 'flussonic';
+                item.catchupType = this._internCatchupType('flussonic');
               }
             }
           }
@@ -451,7 +568,7 @@ class M3UParser {
     }
 
     if (commaIndex !== -1) {
-      const parsedName = line.slice(commaIndex + 1).trim();
+      const parsedName = this._trimBounds(line, commaIndex + 1, len);
       if (parsedName) {
         item.name = parsedName;
       }
@@ -501,6 +618,10 @@ class M3UParser {
     return normalized;
   }
 }
+
+M3UParser.parseChunked = function (content, sourceMeta, chunkBudgetMs, callback) {
+  return new M3UParser().parseChunked(content, sourceMeta, chunkBudgetMs, callback);
+};
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = M3UParser;
