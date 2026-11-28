@@ -621,7 +621,7 @@
         </div>
         <span id="active-category-title" class="header-view-label">כל הערוצים</span>
         <span id="channel-list-count" class="header-count-pill">0 ערוצים</span>
-        <span id="header-version-badge" class="header-version-pill">v5.8.1</span>
+        <span id="header-version-badge" class="header-version-pill">v5.8.2</span>
       </div>
 
       <div class="header-left">
@@ -668,13 +668,13 @@
       <!-- Right Column: Fast O(1) Channel List -->
       <section class="channel-list-panel">
         <div class="list-instruction-bar">
-          <span>▲▼ סימון ערוץ</span>
+          <span>▲▼ בחירת ערוץ</span>
           <span class="instruction-sep">•</span>
-          <span><strong>OK</strong> מעבר לערוץ / מסך מלא</span>
+          <span><strong>OK</strong> הפעל / מסך מלא</span>
           <span class="instruction-sep">•</span>
-          <span><strong>◀</strong> לתוכניות</span>
+          <span><strong>◀</strong> תוכניות</span>
           <span class="instruction-sep">•</span>
-          <span><strong>צהוב</strong> מדריך 7 ימים</span>
+          <span><strong>כחול (E)</strong> כל הפרקים</span>
         </div>
 
         <div class="channel-list" id="channel-list">
@@ -783,7 +783,7 @@
             <span id="osd-live-badge" class="osd-live-tag">שידור חי</span>
             <span id="osd-channel-category" class="osd-quality-tag">HD</span>
             <span id="osd-vod-badge" class="channel-vod-badge hidden">VOD 7d</span>
-            <span id="osd-version-badge" class="osd-version-tag">v5.8.1</span>
+            <span id="osd-version-badge" class="osd-version-tag">v5.8.2</span>
           </div>
 
           <!-- OSD EPG Current Programme with Start & End Time -->
@@ -821,7 +821,7 @@
           <!-- OSD Remote Legend Line & Active Version Info -->
           <div class="osd-sub-line">
             <span class="osd-hint">▲▼ זפזופ • <strong>◀ קדימה / ▶ אחורה</strong> • <strong>OK</strong> פאוז/נגן • <strong>אדום</strong> סטארט אובר • <strong>צהוב</strong> מדריך • <strong>כחול (E)</strong> כל פרקי התוכנית</span>
-            <span id="osd-footer-version" class="osd-footer-ver">גרסה v5.8.1</span>
+            <span id="osd-footer-version" class="osd-footer-ver">גרסה v5.8.2</span>
           </div>
         </div>
 
@@ -861,11 +861,15 @@
   <footer id="color-bar" class="color-bar">
     <div class="color-hint">
       <span class="key-pill">OK</span>
-      <span>מעבר לערוץ / מסך מלא / פאוז</span>
+      <span>הפעל ערוץ / מסך מלא</span>
     </div>
     <div class="color-hint">
-      <span class="key-pill">BACK</span>
-      <span>חזור לרשימת ערוצים</span>
+      <span class="key-pill">▲▼ / 0-9</span>
+      <span>ניווט / קפיצה למספר ערוץ</span>
+    </div>
+    <div class="color-hint">
+      <span class="key-pill">◀ / V</span>
+      <span>תוכניות / פקודה קולית</span>
     </div>
     <div class="color-hint" id="hint-red" data-action="start-over">
       <span class="color-badge badge-red"></span>
@@ -877,7 +881,7 @@
     </div>
     <div class="color-hint" id="hint-yellow" data-action="channel-guide">
       <span class="color-badge badge-yellow"></span>
-      <span>מדריך תוכניות (7 ימים)</span>
+      <span>מדריך 7 ימים ו-VOD</span>
     </div>
     <div class="color-hint" id="hint-blue" data-action="program-episodes">
       <span class="color-badge badge-blue"></span>
@@ -2142,7 +2146,7 @@
             <div class="about-app-icon">TV</div>
             <div class="about-title-col" style="flex:1;">
               <div class="about-app-name">Live TV — LG webOS Broadcast Player</div>
-              <div id="about-version-text" class="about-app-version">גרסה v5.8.1 • גרסה מאוחדת (קלאסי + Apple Liquid Glass) • עדכוני OTA פעילים</div>
+              <div id="about-version-text" class="about-app-version">גרסה v5.8.2 • גרסה מאוחדת (קלאסי + Apple Liquid Glass) • עדכוני OTA פעילים</div>
             </div>
             <div class="about-header-actions">
               <button id="btn-open-issue-report" class="btn-tv-secondary focusable" style="margin-left:10px;">דווח על תקלה (שלח לוג)</button>

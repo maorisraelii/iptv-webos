@@ -11,8 +11,8 @@ android {
         applicationId = "com.iptv.livetv.androidtv"
         minSdk = 24
         targetSdk = 34
-        versionCode = 581
-        versionName = "5.8.1"
+        versionCode = 582
+        versionName = "5.8.2"
     }
 
     signingConfigs {
