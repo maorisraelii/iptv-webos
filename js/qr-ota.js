@@ -12,6 +12,7 @@ const REMOTE_PORTAL_BASE_URL = 'https://gist.githack.com/maorisraelii/b4408ca1c3
 const OTA_STORAGE_KEYS = {
   INSTALLED_VERSION: 'zenplay_ota_installed_version',
   INSTALLED_CHANNEL: 'zenplay_ota_installed_channel',
+  INSTALLED_META: 'zenplay_ota_installed_meta_v1',
   UPDATE_CHANNEL: 'zenplay_ota_update_channel',
   INSTALLED_BUNDLE: 'zenplay_ota_installed_bundle',
   LAST_BASE_BUNDLE_VERSION: 'zenplay_last_base_bundle_version',
@@ -24,7 +25,7 @@ const OTA_STORAGE_KEYS = {
 
 /* ==========================================================================
    1. Compact ISO/IEC 18004 QR Code Matrix -> Inline SVG Generator (Pure JS)
-   Supports Version 1 to 10 (up to 271 bytes, ECC Level L) with zero dependencies
+   Supports Version 1 to 6 (ECC Level L) with bounded _qrSvgCache memoization
    ========================================================================== */
 const QRCodeGenerator = (function () {
   // GF(256) exponent & log tables for Reed-Solomon ECC
@@ -37,6 +38,10 @@ const QRCodeGenerator = (function () {
     x = (x << 1) ^ (x & 128 ? 0x11d : 0);
   }
   EXP[255] = EXP[0];
+
+  const _qrSvgCache = {};
+  const _qrSvgCacheKeys = [];
+  const MAX_QR_SVG_CACHE = 24;
 
   function gfMul(a, b) {
     return a === 0 || b === 0 ? 0 : EXP[(LOG[a] + LOG[b]) % 255];
@@ -259,40 +264,63 @@ const QRCodeGenerator = (function () {
 
   function renderSVG(text, pxSize) {
     try {
-      const grid = createMatrix(text);
+      const sizePx = pxSize || 136;
+      const cacheKey = String(sizePx) + '|' + String(text || '');
+      if (_qrSvgCache[cacheKey]) {
+        return _qrSvgCache[cacheKey];
+      }
+
+      const grid = createMatrix(String(text || ''));
       const n = grid.length;
       const quiet = 2;
       const total = n + quiet * 2;
-      let pathD = '';
+      const pathParts = [];
       for (let r = 0; r < n; r++) {
-        for (let c = 0; c < n; c++) {
-          if (grid[r][c]) {
-            pathD += 'M' + (c + quiet) + ',' + (r + quiet) + 'h1v1h-1z';
+        const row = grid[r];
+        let c = 0;
+        while (c < n) {
+          if (row[c]) {
+            let runLen = 1;
+            while (c + runLen < n && row[c + runLen]) {
+              runLen++;
+            }
+            pathParts.push('M' + (c + quiet) + ',' + (r + quiet) + 'h' + runLen + 'v1h-' + runLen + 'z');
+            c += runLen;
+          } else {
+            c++;
           }
         }
       }
-      return (
+
+      const svg =
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' +
         total +
         ' ' +
         total +
         '" width="' +
-        (pxSize || 136) +
+        sizePx +
         '" height="' +
-        (pxSize || 136) +
+        sizePx +
         '" shape-rendering="crispEdges">' +
         '<rect width="100%" height="100%" fill="#ffffff" rx="2"/>' +
         '<path d="' +
-        pathD +
+        pathParts.join('') +
         '" fill="#070b14"/>' +
-        '</svg>'
-      );
+        '</svg>';
+
+      if (_qrSvgCacheKeys.length >= MAX_QR_SVG_CACHE) {
+        const evicted = _qrSvgCacheKeys.shift();
+        if (evicted) delete _qrSvgCache[evicted];
+      }
+      _qrSvgCacheKeys.push(cacheKey);
+      _qrSvgCache[cacheKey] = svg;
+      return svg;
     } catch (e) {
       return '';
     }
   }
 
-  return { renderSVG: renderSVG };
+  return { renderSVG: renderSVG, _qrSvgCache: _qrSvgCache };
 })();
 
 /* ==========================================================================
@@ -311,6 +339,8 @@ class OTACloudManager {
     this._appliedBundleSignature = null;
     this._fetchingGlassCss = false;
 
+    this._ensureOtaRuntimeState();
+
     if (typeof window !== 'undefined') {
       if (!window.__ZENPLAY_BASE_BUNDLE_VERSION) {
         window.__ZENPLAY_BASE_BUNDLE_VERSION = typeof APP_BUNDLE_VERSION !== 'undefined' ? APP_BUNDLE_VERSION : '5.2.2';
@@ -323,6 +353,29 @@ class OTACloudManager {
     this.reconcileBaseBundleUpgrade();
     this.ensureOTAChannelControlsDOM();
     this.applySavedOTABundle();
+  }
+
+  _ensureOtaRuntimeState() {
+    if (!this._qrSvgCache && typeof QRCodeGenerator !== 'undefined' && QRCodeGenerator._qrSvgCache) {
+      this._qrSvgCache = QRCodeGenerator._qrSvgCache;
+    }
+    if (typeof this._cloudPollStep !== 'number') {
+      this._cloudPollStep = 0;
+    }
+    if (typeof this._cloudPollInFlight !== 'boolean') {
+      this._cloudPollInFlight = false;
+    }
+    if (typeof this._tabsListenerBound !== 'boolean') {
+      this._tabsListenerBound = false;
+    }
+    if (typeof this._cachedBundleRawSig !== 'string') {
+      this._cachedBundleRawSig = '';
+      this._cachedBundleObj = null;
+    }
+    if (typeof this._cachedMetaRaw !== 'string') {
+      this._cachedMetaRaw = '';
+      this._cachedMetaObj = null;
+    }
   }
 
   isAutoOtaEnabled() {
@@ -407,9 +460,52 @@ class OTACloudManager {
     ].join('|');
   }
 
+  getSavedBundleMeta() {
+    this._ensureOtaRuntimeState();
+    try {
+      const raw = localStorage.getItem(OTA_STORAGE_KEYS.INSTALLED_META);
+      if (!raw) {
+        this._cachedMetaRaw = '';
+        this._cachedMetaObj = null;
+        return null;
+      }
+      if (raw === this._cachedMetaRaw && this._cachedMetaObj) {
+        return this._cachedMetaObj;
+      }
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && parsed.version) {
+        this._cachedMetaRaw = raw;
+        this._cachedMetaObj = parsed;
+        return parsed;
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  saveInstalledMeta(version, channel, sha256) {
+    this._ensureOtaRuntimeState();
+    try {
+      const metaObj = {
+        version: String(version || ''),
+        channel: String(channel || 'stable'),
+        sha256: String(sha256 || '')
+      };
+      const raw = JSON.stringify(metaObj);
+      localStorage.setItem(OTA_STORAGE_KEYS.INSTALLED_META, raw);
+      this._cachedMetaRaw = raw;
+      this._cachedMetaObj = metaObj;
+    } catch (e) {}
+  }
+
   clearSavedBundleStorage() {
+    this._ensureOtaRuntimeState();
+    this._cachedBundleRawSig = '';
+    this._cachedBundleObj = null;
+    this._cachedMetaRaw = '';
+    this._cachedMetaObj = null;
     try {
       localStorage.removeItem(OTA_STORAGE_KEYS.INSTALLED_BUNDLE);
+      localStorage.removeItem(OTA_STORAGE_KEYS.INSTALLED_META);
       localStorage.removeItem(OTA_STORAGE_KEYS.INSTALLED_VERSION);
       localStorage.removeItem(OTA_STORAGE_KEYS.INSTALLED_CHANNEL);
     } catch (e) {}
@@ -417,38 +513,72 @@ class OTACloudManager {
 
   saveInstalledBundleSafe(bundleObj) {
     if (!bundleObj || typeof bundleObj !== 'object') return false;
+    this._ensureOtaRuntimeState();
     const serialized = JSON.stringify(bundleObj);
+    const sig = serialized.length + ':' + serialized.slice(0, 80);
+    let saved = false;
     try {
       localStorage.setItem(OTA_STORAGE_KEYS.INSTALLED_BUNDLE, serialized);
-      return true;
+      saved = true;
     } catch (e) {
       // If localStorage is tight (e.g. large EPG cache on Smart TV), evict recoverable EPG cache and retry once
       try {
         localStorage.removeItem('zenplay_iptv_epg_cache_v491');
         localStorage.setItem(OTA_STORAGE_KEYS.INSTALLED_BUNDLE, serialized);
-        return true;
+        saved = true;
       } catch (retryErr) {
-        return false;
+        saved = false;
       }
     }
+    if (saved) {
+      this._cachedBundleRawSig = sig;
+      this._cachedBundleObj = bundleObj;
+      this.saveInstalledMeta(
+        bundleObj.version || '',
+        bundleObj.channel || 'stable',
+        bundleObj.bundleSha256 || bundleObj.sha256 || ''
+      );
+    }
+    return saved;
   }
 
+  /**
+   * O(1) cold-boot version reconciliation using lightweight zenplay_ota_installed_meta_v1:
+   * When base bundle version already supersedes the installed OTA version, evicts stale OTA keys
+   * immediately WITHOUT reading or JSON.parsing the 1.2MB bundle payload on webOS!
+   */
   reconcileBaseBundleUpgrade() {
+    this._ensureOtaRuntimeState();
     try {
       const baseVer = this.getBaseBundleVersion();
       const lastBaseVer = localStorage.getItem(OTA_STORAGE_KEYS.LAST_BASE_BUNDLE_VERSION);
       const isUpgraded = !lastBaseVer || this.compareSemver(baseVer, lastBaseVer) > 0;
-      const bundle = this.getSavedBundle();
+      const otaVer = localStorage.getItem(OTA_STORAGE_KEYS.INSTALLED_VERSION);
+      const meta = this.getSavedBundleMeta();
 
-      if (bundle) {
-        if (this.isSavedBundleStaleForBase(bundle)) {
+      // Fast O(1) header check: skip 1.2MB JSON.parse when metadata confirms base >= saved OTA
+      if (meta && meta.version && (!otaVer || otaVer === meta.version)) {
+        if (this.compareSemver(meta.version, baseVer) <= 0) {
           this.clearSavedBundleStorage();
+          if (isUpgraded) {
+            localStorage.setItem(OTA_STORAGE_KEYS.LAST_BASE_BUNDLE_VERSION, baseVer);
+          }
+          return;
         }
-      } else if (isUpgraded) {
-        const otaVer = localStorage.getItem(OTA_STORAGE_KEYS.INSTALLED_VERSION);
-        if (otaVer && this.compareSemver(otaVer, baseVer) <= 0) {
-          localStorage.removeItem(OTA_STORAGE_KEYS.INSTALLED_VERSION);
-          localStorage.removeItem(OTA_STORAGE_KEYS.INSTALLED_CHANNEL);
+      } else {
+        const bundle = this.getSavedBundle();
+        if (bundle) {
+          if (this.isSavedBundleStaleForBase(bundle)) {
+            this.clearSavedBundleStorage();
+          } else {
+            this.saveInstalledMeta(
+              bundle.version,
+              bundle.channel || 'stable',
+              bundle.bundleSha256 || bundle.sha256 || ''
+            );
+          }
+        } else if (isUpgraded && otaVer && this.compareSemver(otaVer, baseVer) <= 0) {
+          this.clearSavedBundleStorage();
         }
       }
 
@@ -459,11 +589,43 @@ class OTACloudManager {
   }
 
   getSavedBundle() {
+    this._ensureOtaRuntimeState();
     try {
+      // O(1) short-circuit via lightweight header if base version already supersedes saved OTA
+      const meta = this.getSavedBundleMeta();
+      const otaVer = localStorage.getItem(OTA_STORAGE_KEYS.INSTALLED_VERSION);
+      if (meta && meta.version && (!otaVer || otaVer === meta.version)) {
+        if (this.compareSemver(meta.version, this.getBaseBundleVersion()) <= 0) {
+          return null;
+        }
+      }
+
       const raw = localStorage.getItem(OTA_STORAGE_KEYS.INSTALLED_BUNDLE);
-      if (!raw) return null;
+      if (!raw) {
+        this._cachedBundleRawSig = '';
+        this._cachedBundleObj = null;
+        return null;
+      }
+
+      const sig = raw.length + ':' + raw.slice(0, 80);
+      if (sig === this._cachedBundleRawSig && this._cachedBundleObj) {
+        return this._cachedBundleObj;
+      }
+
       const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === 'object' ? parsed : null;
+      if (parsed && typeof parsed === 'object') {
+        this._cachedBundleRawSig = sig;
+        this._cachedBundleObj = parsed;
+        if (parsed.version && (!meta || meta.version !== parsed.version)) {
+          this.saveInstalledMeta(
+            parsed.version,
+            parsed.channel || 'stable',
+            parsed.bundleSha256 || parsed.sha256 || ''
+          );
+        }
+        return parsed;
+      }
+      return null;
     } catch (e) {
       return null;
     }
@@ -489,20 +651,28 @@ class OTACloudManager {
   }
 
   getRunningVersion() {
+    const baseVer = this.getBaseBundleVersion();
     if (this.isSafeMode()) {
-      return this.getBaseBundleVersion();
-    }
-    const bundle = this.getSavedBundle();
-    if (this.isSavedBundleActive(bundle)) {
-      return bundle.version;
+      return baseVer;
     }
     try {
+      const meta = this.getSavedBundleMeta();
       const otaVer = localStorage.getItem(OTA_STORAGE_KEYS.INSTALLED_VERSION);
-      if (otaVer && this.compareSemver(otaVer, this.getBaseBundleVersion()) > 0) {
+      if (meta && meta.version && (!otaVer || otaVer === meta.version)) {
+        if (this.compareSemver(meta.version, baseVer) > 0) {
+          return meta.version;
+        }
+        return baseVer;
+      }
+      const bundle = this.getSavedBundle();
+      if (this.isSavedBundleActive(bundle)) {
+        return bundle.version;
+      }
+      if (otaVer && this.compareSemver(otaVer, baseVer) > 0) {
         return otaVer;
       }
     } catch (e) {}
-    return this.getBaseBundleVersion();
+    return baseVer;
   }
 
   getUpdateChannel() {
@@ -558,14 +728,43 @@ class OTACloudManager {
     const codeBadge = document.getElementById('tv-pairing-code-display');
     const portalUrlEl = document.getElementById('tv-portal-short-hint');
 
-    if (codeBadge) {
+    if (codeBadge && codeBadge.textContent !== this.pairingCode) {
       codeBadge.textContent = this.pairingCode;
     }
     if (qrBox) {
-      qrBox.innerHTML = QRCodeGenerator.renderSVG(this.getRemotePortalUrl(), 126);
+      const portalUrl = this.getRemotePortalUrl();
+      if (qrBox.getAttribute('data-qr-url') !== portalUrl || !qrBox.firstChild) {
+        qrBox.innerHTML = QRCodeGenerator.renderSVG(portalUrl, 126);
+        qrBox.setAttribute('data-qr-url', portalUrl);
+      }
     }
     if (portalUrlEl) {
-      portalUrlEl.textContent = 'קוד טלוויזיה: ' + this.pairingCode;
+      const hintText = 'קוד טלוויזיה: ' + this.pairingCode;
+      if (portalUrlEl.textContent !== hintText) {
+        portalUrlEl.textContent = hintText;
+      }
+    }
+  }
+
+  _bindSettingsTabPollGuard() {
+    if (typeof document === 'undefined') return;
+    const tabsBar = document.querySelector('#settings-modal .settings-tabs-bar');
+    if (tabsBar && tabsBar.getAttribute('data-ota-poll-guard') !== '1') {
+      tabsBar.setAttribute('data-ota-poll-guard', '1');
+      tabsBar.addEventListener('click', (e) => {
+        const target = e && e.target && typeof e.target.closest === 'function'
+          ? e.target.closest('[data-settings-tab]')
+          : null;
+        if (!target) return;
+        const tab = target.getAttribute('data-settings-tab');
+        if (tab && tab !== 'sources') {
+          this.stopCloudSyncPolling();
+        } else if (tab === 'sources' && this.app && this.app.mode === 'SETTINGS') {
+          if (!this.cloudPollTimer) {
+            this.startCloudSyncPolling();
+          }
+        }
+      });
     }
   }
 
@@ -573,7 +772,7 @@ class OTACloudManager {
     if (typeof document === 'undefined') return;
 
     const aboutTabBtn = document.getElementById('tab-btn-about');
-    if (aboutTabBtn) {
+    if (aboutTabBtn && aboutTabBtn.textContent !== 'אודות' && aboutTabBtn.textContent !== 'עדכונים ואודות') {
       aboutTabBtn.textContent = 'עדכונים ואודות';
     }
 
@@ -581,6 +780,8 @@ class OTACloudManager {
     if (legacyCard && legacyCard.parentNode) {
       legacyCard.parentNode.removeChild(legacyCard);
     }
+
+    this._bindSettingsTabPollGuard();
 
     if (this.app && typeof this.app.ensureThemeControlsDOM === 'function') {
       this.app.ensureThemeControlsDOM();
@@ -601,14 +802,18 @@ class OTACloudManager {
     const headerVer = document.getElementById('header-version-badge');
     const aboutVer = document.getElementById('about-version-text');
 
-    if (osdVer) osdVer.textContent = verLabel;
-    if (osdFooterVer) osdFooterVer.textContent = 'גרסה ' + verLabel;
-    if (headerVer) headerVer.textContent = verLabel;
+    if (osdVer && osdVer.textContent !== verLabel) osdVer.textContent = verLabel;
+    const footerLabel = 'גרסה ' + verLabel;
+    if (osdFooterVer && osdFooterVer.textContent !== footerLabel) osdFooterVer.textContent = footerLabel;
+    if (headerVer && headerVer.textContent !== verLabel) headerVer.textContent = verLabel;
     if (aboutVer) {
-      aboutVer.textContent =
+      const aboutText =
         'גרסה ' +
         verLabel +
         ' • גרסה מאוחדת (קלאסי + Apple Liquid Glass) • עדכוני OTA פעילים';
+      if (aboutVer.textContent !== aboutText) {
+        aboutVer.textContent = aboutText;
+      }
     }
   }
 
@@ -725,9 +930,6 @@ class OTACloudManager {
 
       const bundle = this.getSavedBundle();
       if (!this.isSavedBundleActive(bundle)) {
-        if (bundle && this.isSavedBundleStaleForBase(bundle)) {
-          this.clearSavedBundleStorage();
-        }
         this.setBaseStylesheetDisabled(false);
         const existingOtaStyle = document.getElementById('zenplay-ota-css');
         if (existingOtaStyle && existingOtaStyle.parentNode) {
@@ -767,10 +969,37 @@ class OTACloudManager {
   }
 
   /**
+   * Computes startup OTA network deferral delay:
+   * - 6500ms on real LG webOS / Smart TV hardware so cold boot avoids network/JSON contention
+   *   while first HLS frame, M3U lineup, and UI settle
+   * - Fast 650ms on local loopback / automated WebDriver hosts so E2E suites run fast
+   */
+  getStartupCheckDelayMs() {
+    try {
+      if (typeof window !== 'undefined' && typeof window.__ZENPLAY_OTA_STARTUP_DELAY_MS === 'number') {
+        return Math.max(0, window.__ZENPLAY_OTA_STARTUP_DELAY_MS);
+      }
+      const isAutomatedOrLoopback =
+        typeof window !== 'undefined' &&
+        (
+          (typeof navigator !== 'undefined' && navigator.webdriver === true) ||
+          (window.location && (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost'))
+        );
+      if (isAutomatedOrLoopback) {
+        return 650;
+      }
+      if (this.isTvPlatform()) {
+        return 6500;
+      }
+    } catch (e) {}
+    return 2200;
+  }
+
+  /**
    * Startup OTA lifecycle:
    * 1. Update all version badges and channel controls on screen
    * 2. If an OTA update just completed before reload, show the "Updated Successfully!" popup
-   * 3. Check cloud OTA manifest for any newer version in the selected channel; if found, show popup
+   * 3. Defer background cloud OTA manifest check (6500ms on webOS/TV to eliminate boot contention)
    * 4. Poll once for any pending Phone/PC M3U cloud pushes
    */
   initStartupChecks() {
@@ -797,11 +1026,16 @@ class OTACloudManager {
       }
     } catch (e) {}
 
-    // Check for OTA update in background on startup
-    setTimeout(() => {
+    if (this.otaAutoTimer) {
+      clearTimeout(this.otaAutoTimer);
+      this.otaAutoTimer = null;
+    }
+    const startupDelayMs = this.getStartupCheckDelayMs();
+    this.otaAutoTimer = setTimeout(() => {
+      this.otaAutoTimer = null;
       this.checkForOTAUpdate(false, false);
       this.pollCloudM3UPush(true);
-    }, 900);
+    }, startupDelayMs);
   }
 
   getManifestCandidateUrls() {
@@ -865,6 +1099,10 @@ class OTACloudManager {
   }
 
   checkForOTAUpdate(manualTrigger) {
+    if (this.otaAutoTimer) {
+      clearTimeout(this.otaAutoTimer);
+      this.otaAutoTimer = null;
+    }
     if (manualTrigger) {
       this.app.showToast('בודק עדכוני OTA מול שרת הענן...');
     }
@@ -977,13 +1215,16 @@ class OTACloudManager {
   _commitAndApplyOTABundle(manifest, previousVer) {
     try {
       const baseVer = this.getBaseBundleVersion();
+      const sha = manifest.bundleSha256 || manifest.sha256 || '';
       localStorage.setItem(OTA_STORAGE_KEYS.INSTALLED_VERSION, manifest.version);
       localStorage.setItem(OTA_STORAGE_KEYS.INSTALLED_CHANNEL, 'stable');
       localStorage.setItem(OTA_STORAGE_KEYS.UPDATE_CHANNEL, 'stable');
       localStorage.setItem(OTA_STORAGE_KEYS.LAST_BASE_BUNDLE_VERSION, baseVer);
+      this.saveInstalledMeta(manifest.version, 'stable', sha);
       this.saveInstalledBundleSafe({
         version: manifest.version,
         channel: 'stable',
+        bundleSha256: sha,
         baseBundleVersion: baseVer,
         appliedOnBaseVersion: baseVer,
         updatedAt: Date.now(),
@@ -1182,29 +1423,95 @@ class OTACloudManager {
 
   /* --------------------------------------------------------------------------
      4-Digit Cloud M3U Push Polling (Phone QR / PC Studio -> TV)
+     Adaptive backoff: 4s -> 8s -> 15s when idle; hard-stop outside Sources tab
      -------------------------------------------------------------------------- */
 
-  startCloudSyncPolling() {
-    this.stopCloudSyncPolling();
-    this.renderPairingQR();
-    this.pollCloudM3UPush(true);
-    this.cloudPollTimer = setInterval(() => {
-      if (this.app.mode === 'SETTINGS') {
-        this.pollCloudM3UPush(true);
-      } else {
-        this.stopCloudSyncPolling();
+  _isSourcesTabActive() {
+    if (!this.app || this.app.mode !== 'SETTINGS') return false;
+    if (this.app.activeSettingsTab && this.app.activeSettingsTab !== 'sources') {
+      return false;
+    }
+    if (typeof document !== 'undefined') {
+      const settingsModal = document.getElementById('settings-modal');
+      if (settingsModal && settingsModal.classList.contains('hidden')) {
+        return false;
       }
-    }, 3200);
+      const sourcesPanel = document.getElementById('settings-tab-sources');
+      if (sourcesPanel && sourcesPanel.classList.contains('hidden')) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  _getAdaptivePollDelayMs(step) {
+    if (step < 2) return 4000;
+    if (step < 4) return 8000;
+    return 15000;
+  }
+
+  _scheduleNextCloudPoll() {
+    if (this.cloudPollTimer) {
+      clearTimeout(this.cloudPollTimer);
+      this.cloudPollTimer = null;
+    }
+    if (!this._isSourcesTabActive()) {
+      this.stopCloudSyncPolling();
+      return;
+    }
+    const delayMs = this._getAdaptivePollDelayMs(this._cloudPollStep || 0);
+    this.cloudPollTimer = setTimeout(() => {
+      this.cloudPollTimer = null;
+      if (!this._isSourcesTabActive()) {
+        this.stopCloudSyncPolling();
+        return;
+      }
+      this._cloudPollStep = (this._cloudPollStep || 0) + 1;
+      this.pollCloudM3UPush(true).then((applied) => {
+        if (applied) {
+          this._cloudPollStep = 0;
+        }
+        if (this._isSourcesTabActive()) {
+          this._scheduleNextCloudPoll();
+        } else {
+          this.stopCloudSyncPolling();
+        }
+      });
+    }, delayMs);
+  }
+
+  startCloudSyncPolling() {
+    this._ensureOtaRuntimeState();
+    this.stopCloudSyncPolling();
+    this._bindSettingsTabPollGuard();
+    this.renderPairingQR();
+
+    if (!this._isSourcesTabActive()) {
+      return;
+    }
+    this._cloudPollStep = 0;
+    this.pollCloudM3UPush(true);
+    this._scheduleNextCloudPoll();
   }
 
   stopCloudSyncPolling() {
     if (this.cloudPollTimer) {
+      clearTimeout(this.cloudPollTimer);
       clearInterval(this.cloudPollTimer);
       this.cloudPollTimer = null;
     }
+    this._cloudPollStep = 0;
   }
 
   pollCloudM3UPush(silent) {
+    if (!silent) {
+      this._cloudPollStep = 0;
+    }
+    if (silent && this._cloudPollInFlight) {
+      return Promise.resolve(false);
+    }
+    this._cloudPollInFlight = true;
+
     const topic = 'zenplay_iptv_tv_' + this.pairingCode.toLowerCase();
     const url = 'https://ntfy.sh/' + topic + '/json?poll=1&since=30m';
 
@@ -1218,6 +1525,7 @@ class OTACloudManager {
         return res.text();
       })
       .then((ndjson) => {
+        this._cloudPollInFlight = false;
         if (!ndjson || !ndjson.trim()) {
           if (!silent) this.app.showToast('ממתין למשלוח מהטלפון/מחשב (קוד ' + this.pairingCode + ')');
           return false;
@@ -1250,7 +1558,10 @@ class OTACloudManager {
         }
         return false;
       })
-      .catch(() => false);
+      .catch(() => {
+        this._cloudPollInFlight = false;
+        return false;
+      });
   }
 
   applyCloudM3UPush(payload) {

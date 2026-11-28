@@ -1,15 +1,15 @@
 /**
- * In-Memory Diagnostic Ring Buffer, Privacy Redactor & GitHub Issue Reporter
+ * In-Memory O(1) Circular Diagnostic Ring Buffer, Lazy Argument Serializer,
+ * Privacy Redactor & GitHub Issue Reporter
  * Compatible with LG webOS 4.x+ (Chromium 53), Android TV WebView & Desktop Web
  */
 (function (global) {
   'use strict';
 
-  var MAX_LOG_ENTRIES = 80;
+  var MAX_LOG_ENTRIES = 120;
+  var MAX_CAPTURED_ARGS = 6;
   var GITHUB_REPO_NEW_ISSUE = 'https://github.com/maorisraelii/iptv-webos/issues/new';
   var ENDPOINT_STORAGE_KEY = 'zenplay_issue_endpoint_url';
-  // Optional: set your deployed Cloudflare Worker URL here (or via localStorage 'zenplay_issue_endpoint_url')
-  // to enable 1-click direct GitHub Issue creation without requiring a user GitHub account.
   var DEFAULT_ISSUE_ENDPOINT = '';
 
   function pad2(n) {
@@ -27,15 +27,46 @@
 
   function safeStringifyArg(arg) {
     if (arg === null || typeof arg === 'undefined') return '';
-    if (typeof arg === 'string') return arg;
+    var t = typeof arg;
+    if (t === 'string') return arg;
+    if (t === 'number' || t === 'boolean') return String(arg);
     if (arg instanceof Error) {
       return arg.message || String(arg);
     }
     try {
-      return JSON.stringify(arg);
+      var json = JSON.stringify(arg);
+      if (typeof json === 'string') {
+        return json.length > 420 ? json.slice(0, 417) + '...' : json;
+      }
+      return String(arg);
     } catch (e) {
       return String(arg);
     }
+  }
+
+  /**
+   * Captures raw console arguments without running JSON.stringify during live TV playback,
+   * while converting DOM nodes / Errors into safe lightweight snapshots so GC is never blocked.
+   */
+  function snapshotArgForLazyLog(arg) {
+    if (arg === null || typeof arg === 'undefined') return '';
+    var t = typeof arg;
+    if (t === 'string') {
+      return arg.length > 520 ? arg.slice(0, 517) + '...' : arg;
+    }
+    if (t === 'number' || t === 'boolean') return arg;
+    if (arg instanceof Error) {
+      return arg.message || String(arg);
+    }
+    if (t === 'object') {
+      if (arg.nodeType && arg.nodeName) {
+        return '[DOM ' + arg.nodeName + ']';
+      }
+      if (arg === global) {
+        return '[Global]';
+      }
+    }
+    return arg;
   }
 
   function redactText(input) {
@@ -74,22 +105,86 @@
     return s;
   }
 
-  var entries = [];
+  // Fixed-size O(1) circular ring buffer (zero Array.shift() reallocations)
+  var _ringBuf = new Array(MAX_LOG_ENTRIES);
+  var _ringHead = 0;
+  var _ringCount = 0;
   var installed = false;
 
-  function pushEntry(level, source, message) {
-    var cleanMsg = redactText(message);
-    if (!cleanMsg) return;
-    entries.push({
-      ts: Date.now(),
-      time: formatClockTime(Date.now()),
-      level: level || 'INFO',
-      source: source || 'app',
-      message: cleanMsg
-    });
-    if (entries.length > MAX_LOG_ENTRIES) {
-      entries.shift();
+  function writeRingSlot(level, source, rawMessage, rawArgs) {
+    var slot = _ringBuf[_ringHead];
+    if (!slot) {
+      slot = {
+        ts: 0,
+        level: 'INFO',
+        source: 'app',
+        rawMessage: null,
+        rawArgs: null,
+        formatted: null
+      };
+      _ringBuf[_ringHead] = slot;
     }
+    slot.ts = Date.now();
+    slot.level = level || 'INFO';
+    slot.source = source || 'app';
+    slot.rawMessage = rawMessage;
+    slot.rawArgs = rawArgs;
+    slot.formatted = null;
+
+    _ringHead = (_ringHead + 1) % MAX_LOG_ENTRIES;
+    if (_ringCount < MAX_LOG_ENTRIES) {
+      _ringCount++;
+    }
+  }
+
+  function pushEntry(level, source, message) {
+    if (message === null || typeof message === 'undefined' || message === '') return;
+    writeRingSlot(level, source, snapshotArgForLazyLog(message), null);
+  }
+
+  function pushLazyArgs(level, source, argsObj) {
+    if (!argsObj || argsObj.length === 0) return;
+    if (argsObj.length === 1) {
+      var single = argsObj[0];
+      if (single === null || typeof single === 'undefined' || single === '') return;
+      writeRingSlot(level, source, snapshotArgForLazyLog(single), null);
+      return;
+    }
+    var count = argsObj.length < MAX_CAPTURED_ARGS ? argsObj.length : MAX_CAPTURED_ARGS;
+    var captured = new Array(count);
+    for (var i = 0; i < count; i++) {
+      captured[i] = snapshotArgForLazyLog(argsObj[i]);
+    }
+    writeRingSlot(level, source, null, captured);
+  }
+
+  function materializeEntry(slot) {
+    if (!slot) return '';
+    if (typeof slot.formatted === 'string') {
+      return slot.formatted;
+    }
+    var rawStr = '';
+    if (slot.rawArgs && slot.rawArgs.length > 0) {
+      var parts = [];
+      for (var i = 0; i < slot.rawArgs.length; i++) {
+        var piece = safeStringifyArg(slot.rawArgs[i]);
+        if (piece) parts.push(piece);
+      }
+      rawStr = parts.join(' ');
+    } else if (slot.rawMessage !== null && typeof slot.rawMessage !== 'undefined') {
+      rawStr = safeStringifyArg(slot.rawMessage);
+    }
+    // Release raw object references once serialized
+    slot.rawArgs = null;
+    slot.rawMessage = null;
+
+    var cleanMsg = redactText(rawStr);
+    if (!cleanMsg) {
+      slot.formatted = '';
+      return '';
+    }
+    slot.formatted = '[' + formatClockTime(slot.ts) + '] [' + slot.level + '] [' + slot.source + '] ' + cleanMsg;
+    return slot.formatted;
   }
 
   function installHooks() {
@@ -103,11 +198,7 @@
       if (typeof origError === 'function') {
         console.error = function () {
           try {
-            var parts = [];
-            for (var i = 0; i < arguments.length; i++) {
-              parts.push(safeStringifyArg(arguments[i]));
-            }
-            pushEntry('ERR', 'console', parts.join(' '));
+            pushLazyArgs('ERR', 'console', arguments);
           } catch (e) {}
           return origError.apply(console, arguments);
         };
@@ -116,11 +207,7 @@
       if (typeof origWarn === 'function') {
         console.warn = function () {
           try {
-            var parts = [];
-            for (var i = 0; i < arguments.length; i++) {
-              parts.push(safeStringifyArg(arguments[i]));
-            }
-            pushEntry('WARN', 'console', parts.join(' '));
+            pushLazyArgs('WARN', 'console', arguments);
           } catch (e) {}
           return origWarn.apply(console, arguments);
         };
@@ -139,22 +226,36 @@
 
       global.addEventListener('unhandledrejection', function (evt) {
         try {
-          var reason = evt && evt.reason ? safeStringifyArg(evt.reason) : 'Unhandled Promise rejection';
+          var reason = evt && evt.reason ? evt.reason : 'Unhandled Promise rejection';
           pushEntry('ERR', 'promise', reason);
         } catch (e) {}
       });
     }
   }
 
-  function getLogs(limit) {
+  function getFormattedLogs(limit) {
+    if (_ringCount === 0) return [];
     var max = typeof limit === 'number' && limit > 0 ? limit : MAX_LOG_ENTRIES;
-    var start = Math.max(0, entries.length - max);
-    var out = [];
-    for (var i = start; i < entries.length; i++) {
-      var e = entries[i];
-      out.push('[' + e.time + '] [' + e.level + '] [' + e.source + '] ' + e.message);
+    var oldestIdx = _ringCount < MAX_LOG_ENTRIES ? 0 : _ringHead;
+    var collected = [];
+
+    for (var offset = _ringCount - 1; offset >= 0 && collected.length < max; offset--) {
+      var idx = (oldestIdx + offset) % MAX_LOG_ENTRIES;
+      var line = materializeEntry(_ringBuf[idx]);
+      if (line) {
+        collected.push(line);
+      }
     }
-    return out;
+    collected.reverse();
+    return collected;
+  }
+
+  function clearLogs() {
+    for (var i = 0; i < MAX_LOG_ENTRIES; i++) {
+      _ringBuf[i] = null;
+    }
+    _ringHead = 0;
+    _ringCount = 0;
   }
 
   function collectMeta(app) {
@@ -211,7 +312,7 @@
     var title = redactText((userTitle || '').trim()) || 'דיווח תקלה מהאפליקציה';
     var desc = redactText((userDescription || '').trim()) || 'לא הוזן תיאור נוסף.';
     var meta = collectMeta(app);
-    var logs = getLogs(60);
+    var logs = getFormattedLogs(60);
 
     var md = [
       '### תיאור התקלה',
@@ -348,12 +449,12 @@
 
   var api = {
     MAX_LOG_ENTRIES: MAX_LOG_ENTRIES,
+    _ringBuf: _ringBuf,
     redactText: redactText,
     record: pushEntry,
-    getLogs: getLogs,
-    clearLogs: function () {
-      entries = [];
-    },
+    getLogs: getFormattedLogs,
+    getFormattedLogs: getFormattedLogs,
+    clearLogs: clearLogs,
     collectMeta: collectMeta,
     buildReport: buildReport,
     buildGitHubNewIssueUrl: buildGitHubNewIssueUrl,

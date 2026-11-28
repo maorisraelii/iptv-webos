@@ -1,9 +1,9 @@
 /**
  * Builds a complete, self-contained OTA Manifest (ota-manifest.json)
  * that embeds 100% of the current CSS (css/style.css & css/theme-glass.css) and JS classes
- * (M3UParser, LineupStore, EPGService, VideoPlayer, RemoteController, IPTVApp)
- * with lexer-safe JS comment/whitespace stripping, deterministic bundle validation,
- * and v5.6.0 DOM fallback injectors for legacy index.html shells.
+ * (M3UParser, LineupStore, EPGService, VideoPlayer, RemoteController, OTACloudManager, IPTVApp)
+ * with lexer-safe JS comment/whitespace/template-HTML stripping, CSS minification & brace/compat
+ * validation, and v5.8.0 DOM fallback injectors (including #settings-tab-turbo) for legacy shells.
  */
 const fs = require('fs');
 const path = require('path');
@@ -14,9 +14,43 @@ const version = appInfo.version;
 const channel = 'stable';
 
 /**
+ * Compacts redundant multi-space indentation inside template HTML literal chunks
+ * while preserving non-HTML template strings and ${expr} boundaries intact.
+ */
+function compactTemplateHtmlChunk(rawChunk) {
+  if (!rawChunk || rawChunk.length < 4) return rawChunk;
+  const openDelim = rawChunk.charAt(0);
+  const closeDelim = rawChunk.slice(-2) === '${' ? '${' : rawChunk.slice(-1);
+  const inner = rawChunk.slice(1, rawChunk.length - closeDelim.length);
+  if (!/<[a-zA-Z!/]/.test(inner)) {
+    return rawChunk;
+  }
+  const compacted = inner
+    .replace(/>[ \t]*\r?\n[ \t]*</g, '><')
+    .replace(/\r?\n[ \t]+/g, ' ');
+  return openDelim + compacted + closeDelim;
+}
+
+/**
+ * Strips CSS comments and redundant structural whitespace while preserving calc() +/- spaces
+ * and selector combinators so cssPatch / cssGlassPatch use minimal webOS localStorage & parse time.
+ */
+function minifyCssSafe(rawCss) {
+  if (!rawCss || typeof rawCss !== 'string') return '';
+  return rawCss
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/\s*([{};,])\s*/g, '$1')
+    .replace(/:\s+/g, ':')
+    .replace(/;\}/g, '}')
+    .trim();
+}
+
+/**
  * Lexer-safe JavaScript comment & redundant whitespace stripper:
  * Preserves string literals, template literals (${expr}), and regex literals (/.../)
- * while stripping // and /* ... *\/ comments and collapsing redundant indentation/blank lines.
+ * while stripping // and /* ... *\/ comments, compacting HTML template indentation,
+ * and collapsing redundant indentation/blank lines.
  */
 function stripJsCommentsAndWhitespace(src) {
   if (!src || typeof src !== 'string') return '';
@@ -109,7 +143,7 @@ function stripJsCommentsAndWhitespace(src) {
         }
         if (tc === 36 && i + 1 < len && src.charCodeAt(i + 1) === 123) { // ${
           i += 2;
-          out.push(src.slice(start, i));
+          out.push(compactTemplateHtmlChunk(src.slice(start, i)));
           templateBraceDepths.push(1);
           inLineStart = false;
           canStartRegex = true;
@@ -119,7 +153,7 @@ function stripJsCommentsAndWhitespace(src) {
         }
         if (tc === 96) {
           i++;
-          out.push(src.slice(start, i));
+          out.push(compactTemplateHtmlChunk(src.slice(start, i)));
           inLineStart = false;
           canStartRegex = false;
           lastWord = '';
@@ -150,7 +184,7 @@ function stripJsCommentsAndWhitespace(src) {
           }
           if (tc === 36 && i + 1 < len && src.charCodeAt(i + 1) === 123) {
             i += 2;
-            out.push(src.slice(start, i));
+            out.push(compactTemplateHtmlChunk(src.slice(start, i)));
             templateBraceDepths.push(1);
             inLineStart = false;
             canStartRegex = true;
@@ -160,7 +194,7 @@ function stripJsCommentsAndWhitespace(src) {
           }
           if (tc === 96) {
             i++;
-            out.push(src.slice(start, i));
+            out.push(compactTemplateHtmlChunk(src.slice(start, i)));
             inLineStart = false;
             canStartRegex = false;
             lastWord = '';
@@ -313,19 +347,13 @@ function extractOtaManagerCode() {
   return stripJsCommentsAndWhitespace(code);
 }
 
-const cssContent = fs
-  .readFileSync(path.join(process.cwd(), 'css/style.css'), 'utf8')
-  .replace(/\/\*[\s\S]*?\*\//g, '')
-  .replace(/\s+/g, ' ')
-  .trim();
+const cssContent = minifyCssSafe(
+  fs.readFileSync(path.join(process.cwd(), 'css/style.css'), 'utf8')
+);
 
 const glassCssPath = path.join(process.cwd(), 'css/theme-glass.css');
 const cssGlassContent = fs.existsSync(glassCssPath)
-  ? fs
-      .readFileSync(glassCssPath, 'utf8')
-      .replace(/\/\*[\s\S]*?\*\//g, '')
-      .replace(/\s+/g, ' ')
-      .trim()
+  ? minifyCssSafe(fs.readFileSync(glassCssPath, 'utf8'))
   : '';
 
 const diagCodeRaw = fs.existsSync(path.join(process.cwd(), 'js/diagnostics.js'))
@@ -672,6 +700,205 @@ const otaRuntimeWrapper = `
       }
     }
 
+    function ensureFallbackTurboTabDom(app) {
+      if (typeof document === 'undefined') return;
+      var tabsBar = document.querySelector('#settings-modal .settings-tabs-bar');
+      var tabPerf = document.getElementById('tab-btn-performance');
+      var tabAbout = document.getElementById('tab-btn-about');
+      var turboTabBtn = document.getElementById('tab-btn-turbo');
+      if (tabsBar && !turboTabBtn) {
+        turboTabBtn = document.createElement('button');
+        turboTabBtn.id = 'tab-btn-turbo';
+        turboTabBtn.className = 'settings-tab-btn focusable';
+        turboTabBtn.type = 'button';
+        turboTabBtn.setAttribute('data-settings-tab', 'turbo');
+        turboTabBtn.textContent = '⚡ ביצועים';
+        if (tabPerf && tabPerf.parentNode === tabsBar) {
+          tabsBar.insertBefore(turboTabBtn, tabPerf.nextSibling);
+        } else if (tabAbout && tabAbout.parentNode === tabsBar) {
+          tabsBar.insertBefore(turboTabBtn, tabAbout);
+        } else {
+          tabsBar.appendChild(turboTabBtn);
+        }
+      }
+      if (turboTabBtn && turboTabBtn.dataset && turboTabBtn.dataset.otaFallbackBound !== '1') {
+        turboTabBtn.dataset.otaFallbackBound = '1';
+        if (turboTabBtn.dataset.turboBound !== '1' && turboTabBtn.dataset.perfBound !== '1') {
+          turboTabBtn.addEventListener('click', function() {
+            if (typeof app.switchSettingsTab === 'function') {
+              app.switchSettingsTab('turbo');
+            }
+          });
+        }
+      }
+
+      var settingsCard =
+        document.querySelector('#settings-modal .modal-settings-card') ||
+        document.querySelector('#settings-modal .modal-card');
+      var perfPanel = document.getElementById('settings-tab-performance');
+      var aboutPanel = document.getElementById('settings-tab-about');
+      var turboPanel = document.getElementById('settings-tab-turbo');
+      if (settingsCard && !turboPanel) {
+        turboPanel = document.createElement('div');
+        turboPanel.id = 'settings-tab-turbo';
+        turboPanel.className = 'modal-body settings-tab-content hidden';
+        turboPanel.innerHTML =
+          '<div class="perf-section-card ui-pref-card">' +
+            '<h3>פרופיל האצת מערכת ו-LG webOS</h3>' +
+            '<p class="perf-desc">בחר פרופיל ביצועים מותאם לחומרת הטלוויזיה להאצת גלילה בשלט, חיסכון בזיכרון וניגון חלק:</p>' +
+            '<div class="perf-options-grid" id="turbo-preset-options">' +
+              '<button id="btn-turbo-auto" class="perf-option-btn focusable" type="button" data-turbo-preset="auto"><span class="perf-opt-title">אוטומטי חכם (מזהה webOS אוטומטית)</span><span class="perf-opt-sub">מומלץ • מתאים אוטומטית לטלוויזיות LG</span></button>' +
+              '<button id="btn-turbo-webos" class="perf-option-btn focusable" type="button" data-turbo-preset="webos_turbo"><span class="perf-opt-title">⚡ טורבו LG webOS (מומלץ לטלוויזיות איטיות)</span><span class="perf-opt-sub">וירטואליזציה, GPU שטוח וניגון חומרה מהיר</span></button>' +
+              '<button id="btn-turbo-lowram" class="perf-option-btn focusable" type="button" data-turbo-preset="ultra_low_ram"><span class="perf-opt-title">חיסכון קיצוני בזיכרון (1GB RAM / אלפי ערוצים)</span><span class="perf-opt-sub">EPG קצר, מונוגרמה ובאפר חסכוני</span></button>' +
+              '<button id="btn-turbo-quality" class="perf-option-btn focusable" type="button" data-turbo-preset="max_quality"><span class="perf-opt-title">איכות מלאה (מחשב / סטרימר חזק)</span><span class="perf-opt-sub">כל האפקטים ורזולוציה מקסימלית</span></button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="perf-section-card ui-pref-card" id="perf-live-telemetry">' +
+            '<h3>מדדי ביצועים בזמן אמת וניקוי מהיר</h3>' +
+            '<div class="perf-telemetry-grid">' +
+              '<div class="perf-metric-box"><span class="perf-metric-label">FPS</span><strong id="metric-fps">60</strong></div>' +
+              '<div class="perf-metric-box"><span class="perf-metric-label">זמן תגובת שלט</span><strong id="metric-dpad-ms">0.4 ms</strong></div>' +
+              '<div class="perf-metric-box"><span class="perf-metric-label">רכיבי DOM פעילים</span><strong id="metric-dom-nodes">--</strong></div>' +
+              '<div class="perf-metric-box"><span class="perf-metric-label">שורות מרונדרות</span><strong id="metric-virtual-rows">--</strong></div>' +
+              '<div class="perf-metric-box"><span class="perf-metric-label">תוכניות EPG בזיכרון</span><strong id="metric-epg-ram">--</strong></div>' +
+              '<div class="perf-metric-box"><span class="perf-metric-label">מנוע ניגון</span><strong id="metric-player-mode">--</strong></div>' +
+            '</div>' +
+            '<div class="perf-action-btns">' +
+              '<button id="btn-run-perf-boost" class="btn-tv-primary focusable" type="button">⚡ בצע האצה, ניקוי זיכרון ומדידת מהירות כעת</button>' +
+              '<button id="btn-reset-perf-prefs" class="btn-tv-secondary focusable" type="button">אפס הגדרות ביצועים</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="perf-section-card ui-pref-card">' +
+            '<h3>וירטואליזציית רשימת ערוצים והאצת גלילה בשלט</h3>' +
+            '<p class="perf-desc">וירטואליזציית שורות ערוצים:</p>' +
+            '<div class="perf-options-grid ui-grid-3" id="perf-virtual-options">' +
+              '<button class="perf-option-btn focusable" type="button" data-perf-pref="virtualListMode" data-perf-value="auto"><span class="perf-opt-title">אוטומטי מעל 80 ערוצים</span><span class="perf-opt-sub">ברירת מחדל</span></button>' +
+              '<button class="perf-option-btn focusable" type="button" data-perf-pref="virtualListMode" data-perf-value="always"><span class="perf-opt-title">פעיל תמיד — מינימום DOM</span><span class="perf-opt-sub">מהיר במיוחד</span></button>' +
+              '<button class="perf-option-btn focusable" type="button" data-perf-pref="virtualListMode" data-perf-value="off"><span class="perf-opt-title">כבוי</span><span class="perf-opt-sub">רינדור מלא</span></button>' +
+            '</div>' +
+            '<p class="perf-desc">דחיית עומס בהחזקת חצים (Fast Hold):</p>' +
+            '<div class="perf-options-grid" id="perf-hold-options">' +
+              '<button class="perf-option-btn focusable" type="button" data-perf-pref="fastHoldMode" data-perf-value="on"><span class="perf-opt-title">דחיית טעינת תצוגה מקדימה בהחזקת חצים</span><span class="perf-opt-sub">גלילה חלקה פי 5</span></button>' +
+              '<button class="perf-option-btn focusable" type="button" data-perf-pref="fastHoldMode" data-perf-value="off"><span class="perf-opt-title">כבוי</span><span class="perf-opt-sub">עדכון מלא בכל צעד</span></button>' +
+            '</div>' +
+            '<p class="perf-desc">השהיית התייצבות ערוץ לפני טעינת וידאו (מ״ש):</p>' +
+            '<div class="perf-options-grid ui-grid-4" id="perf-settle-options">' +
+              '<button class="perf-option-btn focusable" type="button" data-perf-pref="previewSettleMs" data-perf-value="150"><span class="perf-opt-title">150 מ״ש</span><span class="perf-opt-sub">מיידי</span></button>' +
+              '<button class="perf-option-btn focusable" type="button" data-perf-pref="previewSettleMs" data-perf-value="280"><span class="perf-opt-title">280 מ״ש</span><span class="perf-opt-sub">מאוזן</span></button>' +
+              '<button class="perf-option-btn focusable" type="button" data-perf-pref="previewSettleMs" data-perf-value="450"><span class="perf-opt-title">450 מ״ש</span><span class="perf-opt-sub">מומלץ ל-TV</span></button>' +
+              '<button class="perf-option-btn focusable" type="button" data-perf-pref="previewSettleMs" data-perf-value="700"><span class="perf-opt-title">700 מ״ש</span><span class="perf-opt-sub">רגוע</span></button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="perf-section-card ui-pref-card">' +
+            '<h3>האצת וידאו, GPU, לוגואים וזיכרון ב-webOS</h3>' +
+            '<p class="perf-desc">תקרת רזולוציה בחלון תצוגה מוקטן:</p>' +
+            '<div class="perf-options-grid ui-grid-3" id="perf-prevcap-options">' +
+              '<button class="perf-option-btn focusable" type="button" data-perf-pref="previewMaxHeight" data-perf-value="480"><span class="perf-opt-title">480p בחלון מוקטן</span><span class="perf-opt-sub">חוסך 70% מעבד</span></button>' +
+              '<button class="perf-option-btn focusable" type="button" data-perf-pref="previewMaxHeight" data-perf-value="720"><span class="perf-opt-title">720p בחלון מוקטן</span><span class="perf-opt-sub">חד וחסכוני</span></button>' +
+              '<button class="perf-option-btn focusable" type="button" data-perf-pref="previewMaxHeight" data-perf-value="0"><span class="perf-opt-title">ללא הגבלה</span><span class="perf-opt-sub">איכות מלאה</span></button>' +
+            '</div>' +
+            '<p class="perf-desc">מנוע HLS ב-webOS:</p>' +
+            '<div class="perf-options-grid" id="perf-nativehls-options">' +
+              '<button class="perf-option-btn focusable" type="button" data-perf-pref="preferNativeHls" data-perf-value="on"><span class="perf-opt-title">נגן חומרה טבעי של webOS</span><span class="perf-opt-sub">מינימום CPU ו-RAM</span></button>' +
+              '<button class="perf-option-btn focusable" type="button" data-perf-pref="preferNativeHls" data-perf-value="off"><span class="perf-opt-title">HLS.js תמיד</span><span class="perf-opt-sub">שליטת באפר מלאה</span></button>' +
+            '</div>' +
+            '<p class="perf-desc">עיבוד סאונד (Audio DSP):</p>' +
+            '<div class="perf-options-grid" id="perf-audiodsp-options">' +
+              '<button class="perf-option-btn focusable" type="button" data-perf-pref="audioDspBypass" data-perf-value="on"><span class="perf-opt-title">עקיפת DSP שמע לחיסכון במעבד</span><span class="perf-opt-sub">ווליום חומרה ישיר</span></button>' +
+              '<button class="perf-option-btn focusable" type="button" data-perf-pref="audioDspBypass" data-perf-value="off"><span class="perf-opt-title">נרמול שמע מלא</span><span class="perf-opt-sub">Web Audio פעיל</span></button>' +
+            '</div>' +
+            '<p class="perf-desc">טווח ימי EPG בזיכרון:</p>' +
+            '<div class="perf-options-grid ui-grid-3" id="perf-epgdays-options">' +
+              '<button class="perf-option-btn focusable" type="button" data-perf-pref="epgHorizonDays" data-perf-value="2"><span class="perf-opt-title">יומיים — קל במיוחד</span><span class="perf-opt-sub">חיסכון 70% RAM</span></button>' +
+              '<button class="perf-option-btn focusable" type="button" data-perf-pref="epgHorizonDays" data-perf-value="4"><span class="perf-opt-title">4 ימים</span><span class="perf-opt-sub">מאוזן</span></button>' +
+              '<button class="perf-option-btn focusable" type="button" data-perf-pref="epgHorizonDays" data-perf-value="7"><span class="perf-opt-title">7 ימים מלא</span><span class="perf-opt-sub">ארכיון שבועי מלא</span></button>' +
+            '</div>' +
+            '<p class="perf-desc">טעינת לוגואים של ערוצים:</p>' +
+            '<div class="perf-options-grid ui-grid-3" id="perf-logos-options">' +
+              '<button class="perf-option-btn focusable" type="button" data-perf-pref="logoLoadMode" data-perf-value="throttled"><span class="perf-opt-title">טעינה מדורגת (עד 3 במקביל)</span><span class="perf-opt-sub">מונע עומס רשת</span></button>' +
+              '<button class="perf-option-btn focusable" type="button" data-perf-pref="logoLoadMode" data-perf-value="monogram"><span class="perf-opt-title">מונוגרמה מיידית (ללא תמונות)</span><span class="perf-opt-sub">0ms טעינה</span></button>' +
+              '<button class="perf-option-btn focusable" type="button" data-perf-pref="logoLoadMode" data-perf-value="eager"><span class="perf-opt-title">טעינה רגילה</span><span class="perf-opt-sub">מלא</span></button>' +
+            '</div>' +
+            '<p class="perf-desc">מצב רינדור GPU:</p>' +
+            '<div class="perf-options-grid" id="perf-gpuflat-options">' +
+              '<button class="perf-option-btn focusable" type="button" data-perf-pref="gpuFlatMode" data-perf-value="on"><span class="perf-opt-title">מצב GPU שטוח ומהיר</span><span class="perf-opt-sub">ללא צללים וגרדיאנטים</span></button>' +
+              '<button class="perf-option-btn focusable" type="button" data-perf-pref="gpuFlatMode" data-perf-value="off"><span class="perf-opt-title">רגיל</span><span class="perf-opt-sub">לפי ערכת הנושא</span></button>' +
+            '</div>' +
+          '</div>';
+        if (perfPanel && perfPanel.parentNode === settingsCard) {
+          settingsCard.insertBefore(turboPanel, perfPanel.nextSibling);
+        } else if (aboutPanel && aboutPanel.parentNode === settingsCard) {
+          settingsCard.insertBefore(turboPanel, aboutPanel);
+        } else {
+          settingsCard.appendChild(turboPanel);
+        }
+      }
+
+      if (turboPanel) {
+        var presetBtns = turboPanel.querySelectorAll('[data-turbo-preset]');
+        for (var p = 0; p < presetBtns.length; p++) {
+          (function(btn) {
+            if (btn && btn.dataset && btn.dataset.otaFallbackBound !== '1') {
+              btn.dataset.otaFallbackBound = '1';
+              if (btn.dataset.turboBound !== '1' && btn.dataset.perfBound !== '1') {
+                btn.addEventListener('click', function() {
+                  var preset = btn.dataset.turboPreset;
+                  if (!preset) return;
+                  if (typeof app.applyTurboPreset === 'function') app.applyTurboPreset(preset, false);
+                  else if (typeof app.setTurboPreset === 'function') app.setTurboPreset(preset, false);
+                  else if (typeof app.setPerfPref === 'function') app.setPerfPref('turboPreset', preset, false);
+                });
+              }
+            }
+          })(presetBtns[p]);
+        }
+
+        var perfPrefBtns = turboPanel.querySelectorAll('[data-perf-pref]');
+        for (var k = 0; k < perfPrefBtns.length; k++) {
+          (function(btn) {
+            if (btn && btn.dataset && btn.dataset.otaFallbackBound !== '1') {
+              btn.dataset.otaFallbackBound = '1';
+              if (btn.dataset.turboBound !== '1' && btn.dataset.perfBound !== '1') {
+                btn.addEventListener('click', function() {
+                  var key = btn.dataset.perfPref;
+                  var val = btn.dataset.perfValue;
+                  if (!key || typeof val === 'undefined') return;
+                  if (typeof app.setPerfPref === 'function') {
+                    var numKeys = { previewSettleMs: 1, previewMaxHeight: 1, epgHorizonDays: 1 };
+                    app.setPerfPref(key, numKeys[key] ? parseInt(val, 10) : val, false);
+                  }
+                });
+              }
+            }
+          })(perfPrefBtns[k]);
+        }
+
+        var boostBtn = document.getElementById('btn-run-perf-boost');
+        if (boostBtn && boostBtn.dataset && boostBtn.dataset.otaFallbackBound !== '1') {
+          boostBtn.dataset.otaFallbackBound = '1';
+          if (boostBtn.dataset.turboBound !== '1' && boostBtn.dataset.perfBound !== '1') {
+            boostBtn.addEventListener('click', function() {
+              if (typeof app.runPerfBoostAndBenchmark === 'function') {
+                app.runPerfBoostAndBenchmark();
+              }
+            });
+          }
+        }
+
+        var resetPerfBtn = document.getElementById('btn-reset-perf-prefs');
+        if (resetPerfBtn && resetPerfBtn.dataset && resetPerfBtn.dataset.otaFallbackBound !== '1') {
+          resetPerfBtn.dataset.otaFallbackBound = '1';
+          if (resetPerfBtn.dataset.turboBound !== '1' && resetPerfBtn.dataset.perfBound !== '1') {
+            resetPerfBtn.addEventListener('click', function() {
+              if (typeof app.resetPerfPrefs === 'function') {
+                app.resetPerfPrefs(false);
+              }
+            });
+          }
+        }
+      }
+    }
+
     function upgradeLiveAppInstance() {
       if (typeof window !== 'undefined') {
         if (!window.__ZENPLAY_BASE_BUNDLE_VERSION) {
@@ -785,10 +1012,16 @@ const otaRuntimeWrapper = `
 
       if (app.remote) {
         syncClassProto({ prototype: Object.getPrototypeOf(app.remote) }, OtaRemoteController);
+        if (typeof app.remote._ensureRemoteRuntimeState === 'function') {
+          app.remote._ensureRemoteRuntimeState();
+        }
       }
 
       if (app.otaManager) {
         syncClassProto({ prototype: Object.getPrototypeOf(app.otaManager) }, OtaOTACloudManager);
+        if (typeof app.otaManager._ensureOtaRuntimeState === 'function') {
+          app.otaManager._ensureOtaRuntimeState();
+        }
         if (typeof app.otaManager._pendingChangelogInfo === 'undefined') {
           app.otaManager._pendingChangelogInfo = null;
         }
@@ -805,6 +1038,9 @@ const otaRuntimeWrapper = `
       }
       if (typeof app.ensureUiCustomizationDOM === 'function') {
         app.ensureUiCustomizationDOM();
+      }
+      if (typeof app.ensureTurboTabDOM === 'function') {
+        app.ensureTurboTabDOM();
       }
       if (typeof app.ensureVodHeaderBtnDOM === 'function') {
         app.ensureVodHeaderBtnDOM();
@@ -828,6 +1064,7 @@ const otaRuntimeWrapper = `
       ensureFallbackVodDom(app);
       ensureFallbackSleepAndVoiceDom(app);
       ensureFallbackSettingsDom(app);
+      ensureFallbackTurboTabDom(app);
       if (!document.getElementById('program-episodes-modal') && document.body) {
         var epModalEl = document.createElement('div');
         epModalEl.id = 'program-episodes-modal';
@@ -866,6 +1103,9 @@ const otaRuntimeWrapper = `
       }
       if (typeof app.applyAvPrefs === 'function') {
         app.applyAvPrefs(true);
+      }
+      if (typeof app.applyPerfPrefs === 'function') {
+        app.applyPerfPrefs(true);
       }
       if (typeof app.applyTheme === 'function') {
         app.applyTheme(app.getTheme(), true);
@@ -938,6 +1178,66 @@ const jsPatch = strippedWrapper.replace('__OTA_MODULES__', function() {
   return [diagCode, m3uCode, storeCode, epgCode, playerCode, remoteCode, otaCode, appCode].join('\n');
 });
 
+/**
+ * Validates balanced CSS braces {} and zero Chromium 53 / LG webOS 4.x forbidden CSS
+ * (clamp(), min(), max(), gap:, display: grid, unpaired -webkit-line-clamp).
+ */
+function validateCssPatch(cssText, label) {
+  if (!cssText || typeof cssText !== 'string') {
+    throw new Error('[OTA Builder] ' + label + ' must be a non-empty string');
+  }
+  const clean = cssText.replace(/\/\*[\s\S]*?\*\//g, '');
+
+  // 1. Balanced {} braces check (ignoring quoted CSS string literals)
+  let braceDepth = 0;
+  let inQuote = 0;
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean.charCodeAt(i);
+    if (inQuote !== 0) {
+      if (ch === 92) {
+        i++;
+        continue;
+      }
+      if (ch === inQuote) {
+        inQuote = 0;
+      }
+      continue;
+    }
+    if (ch === 34 || ch === 39) {
+      inQuote = ch;
+      continue;
+    }
+    if (ch === 123) { // '{'
+      braceDepth++;
+    } else if (ch === 125) { // '}'
+      braceDepth--;
+      if (braceDepth < 0) {
+        throw new Error('[OTA Builder] ' + label + ' has unexpected closing brace } at offset ' + i);
+      }
+    }
+  }
+  if (braceDepth !== 0) {
+    throw new Error('[OTA Builder] ' + label + ' has unbalanced CSS braces (net depth=' + braceDepth + ')');
+  }
+
+  // 2. Forbidden Chromium 53 / webOS 4.x CSS features
+  if (/:\s*[^;{}]*\b(?:clamp|min|max)\s*\(/i.test(clean)) {
+    throw new Error('[OTA Builder] ' + label + ' contains forbidden CSS clamp()/min()/max() (webOS 4.x incompatible)');
+  }
+  if (/(?:^|[;{\s])(?:row-|column-)?gap\s*:/im.test(clean)) {
+    throw new Error('[OTA Builder] ' + label + ' contains forbidden CSS gap property (Chromium 53 incompatible)');
+  }
+  if (/display\s*:\s*(?:inline-)?grid\b/i.test(clean)) {
+    throw new Error('[OTA Builder] ' + label + ' contains forbidden display: grid (Chromium 53 incompatible)');
+  }
+
+  const webkitClamps = (clean.match(/-webkit-line-clamp\s*:/g) || []).length;
+  const stdClamps = (clean.match(/(?:^|[^-])line-clamp\s*:/gm) || []).length;
+  if (webkitClamps !== stdClamps) {
+    throw new Error('[OTA Builder] ' + label + ' must pair every -webkit-line-clamp with standard line-clamp');
+  }
+}
+
 function validateBundleAndMetadata(manifestObj) {
   if (!manifestObj || typeof manifestObj !== 'object') {
     throw new Error('[OTA Builder] Manifest must be a valid object');
@@ -966,6 +1266,10 @@ function validateBundleAndMetadata(manifestObj) {
   if (!manifestObj.jsPatch || manifestObj.jsPatch.length < 1000) {
     throw new Error('[OTA Builder] jsPatch unexpectedly small or empty');
   }
+
+  // Validate CSS patches (balanced braces + zero forbidden Chromium 53 CSS)
+  validateCssPatch(manifestObj.cssPatch, 'cssPatch');
+  validateCssPatch(manifestObj.cssGlassPatch, 'cssGlassPatch');
 
   // Validate generated jsPatch parses cleanly
   new Function(manifestObj.jsPatch);

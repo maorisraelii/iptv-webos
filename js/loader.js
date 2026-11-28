@@ -2,6 +2,10 @@
  * Ultra-Fast Polyfills & Zero-Delay Bootstrapper for LG webOS TV (webOS 4.64 Chromium 53 & webOS 5.0+) & Android TV
  */
 
+if (typeof window !== 'undefined' && !window.__ZENPLAY_BOOT_TS) {
+  window.__ZENPLAY_BOOT_TS = Date.now();
+}
+
 (function initWebOSPolyfills() {
   if (!String.prototype.padStart) {
     String.prototype.padStart = function padStart(targetLength, padString) {
@@ -48,7 +52,10 @@
       var doc = document.documentElement;
       if (doc) {
         if (isTv) doc.classList.add('tv-platform');
-        if (isWebOS) doc.classList.add('platform-webos');
+        if (isWebOS) {
+          doc.classList.add('platform-webos');
+          doc.classList.add('webos-device');
+        }
         if (isAndroidTv) doc.classList.add('platform-androidtv');
         if (window.__IPTV_SAFE_MODE) doc.classList.add('safe-mode');
       }
@@ -60,6 +67,7 @@
   detectPlatformAndSafeMode();
 
   var lastAppliedZoom = null;
+  var lastViewportW = 0;
   var resizeDebounceTimer = null;
 
   function applyTvViewportScale() {
@@ -67,14 +75,9 @@
       var docEl = document.documentElement;
       if (!docEl) return;
       var w = window.innerWidth || docEl.clientWidth || 0;
-      var nextZoom = '';
-      if (w > 0 && w < 1800) {
-        nextZoom = String(w / 1920);
-      } else if (w >= 1800) {
-        nextZoom = '';
-      } else {
-        return;
-      }
+      if (w <= 0 || w === lastViewportW) return;
+      lastViewportW = w;
+      var nextZoom = w < 1800 ? String(w / 1920) : '';
       if (nextZoom !== lastAppliedZoom) {
         lastAppliedZoom = nextZoom;
         docEl.style.zoom = nextZoom;
@@ -86,7 +89,7 @@
     if (resizeDebounceTimer) {
       clearTimeout(resizeDebounceTimer);
     }
-    resizeDebounceTimer = setTimeout(function() {
+    resizeDebounceTimer = setTimeout(function () {
       resizeDebounceTimer = null;
       applyTvViewportScale();
     }, 120);
@@ -104,11 +107,23 @@
       clearTimeout(safetyTimer);
       safetyTimer = null;
     }
+    var now = Date.now();
+    window.__ZENPLAY_SPLASH_DISMISSED_TS = now;
+    if (window.__ZENPLAY_BOOT_TS && typeof window.__ZENPLAY_BOOT_READY_MS !== 'number') {
+      window.__ZENPLAY_BOOT_READY_MS = Math.max(0, now - window.__ZENPLAY_BOOT_TS);
+    }
+
+    // Immediate zero-reflow opacity + display teardown without secondary layout-thrashing timers
     var splash = document.getElementById('boot-splash');
     if (splash) {
+      splash.style.opacity = '0';
+      splash.style.pointerEvents = 'none';
+      splash.style.display = 'none';
       splash.classList.add('fade-out');
       splash.classList.add('hidden');
+      splash.setAttribute('aria-hidden', 'true');
     }
+
     if (window.app && typeof window.app.updateVideoSurfacePosition === 'function') {
       try {
         window.app.updateVideoSurfacePosition(true);
@@ -122,16 +137,18 @@
     }
     try {
       window.focus();
-      if (document.body) document.body.focus();
+      if (document.body && document.activeElement !== document.body) {
+        document.body.focus();
+      }
     } catch (e) {}
   }
 
   window.dismissBootSplash = dismissBootSplash;
 
   function checkAndBoot() {
-    safetyTimer = setTimeout(function() {
+    safetyTimer = setTimeout(function () {
       dismissBootSplash();
-    }, 4500);
+    }, 3500);
 
     var remoteUrl = '';
     try {
@@ -144,12 +161,12 @@
 
     if (remoteUrl && remoteUrl.trim() && window.location.href.indexOf(remoteUrl) !== 0) {
       fetch(remoteUrl, { method: 'HEAD', cache: 'no-cache' })
-        .then(function(res) {
+        .then(function (res) {
           if (res.ok || res.status < 400) {
             window.location.replace(remoteUrl);
           }
         })
-        .catch(function() {});
+        .catch(function () {});
     }
   }
 
