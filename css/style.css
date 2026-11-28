@@ -349,7 +349,21 @@ html[dir="ltr"] .header-clock {
   position: relative;
   overflow-y: auto;
   padding: 12px 14px;
-  will-change: scroll-position;
+  contain: layout style;
+  backface-visibility: hidden;
+}
+
+.virtual-spacer-top,
+.virtual-spacer-bottom {
+  display: block;
+  width: 100%;
+  flex-shrink: 0;
+  pointer-events: none;
+  background: transparent;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  contain: layout style;
 }
 
 .channel-list::-webkit-scrollbar {
@@ -375,8 +389,14 @@ html[dir="ltr"] .header-clock {
   background-color: var(--bg-card);
   border: 1px solid rgba(148, 163, 184, 0.08);
   cursor: pointer;
-  contain: layout style;
+  contain: layout style paint;
+  will-change: auto;
   transition: background-color 0.08s ease, border-color 0.08s ease;
+}
+
+html:not(.tv-platform):not(.webos-device) .channel-item:hover {
+  background-color: var(--bg-card-hover);
+  border-color: var(--border-strong);
 }
 
 .channel-item.active {
@@ -384,13 +404,15 @@ html[dir="ltr"] .header-clock {
   border-color: var(--accent-border);
 }
 
-.channel-item.focused {
+.channel-item.focused,
+html:not(.tv-platform):not(.webos-device) .channel-item.focused:hover {
   background-color: var(--primary-accent);
   border-color: #ffffff;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
 }
 
-.channel-item.active.focused {
+.channel-item.active.focused,
+html:not(.tv-platform):not(.webos-device) .channel-item.active.focused:hover {
   background-color: var(--primary-accent);
   border-color: #fde68a;
 }
@@ -409,6 +431,7 @@ html[dir="ltr"] .header-clock {
   color: #ffffff;
 }
 
+.channel-logo,
 .channel-logo-thumb {
   width: 52px;
   height: 52px;
@@ -422,12 +445,23 @@ html[dir="ltr"] .header-clock {
   flex-shrink: 0;
   margin-left: 14px;
   position: relative;
+  contain: layout paint;
+  image-rendering: auto;
 }
 
-.channel-logo-thumb img {
+img.channel-logo,
+.channel-logo-thumb img,
+.details-logo-box img,
+.osd-logo-box img,
+.jump-logo-box img {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: contain;
+  image-rendering: auto;
+}
+
+.channel-logo-thumb img {
   padding: 4px;
   position: relative;
   z-index: 2;
@@ -1013,7 +1047,8 @@ html[dir="ltr"] .channel-vod-badge {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  contain: content;
+  contain: layout style paint;
+  will-change: auto;
   transition: background-color 0.08s ease, border-color 0.08s ease;
 }
 
@@ -1032,13 +1067,13 @@ html[dir="ltr"] .channel-vod-badge {
 }
 
 .program-strip-item.focused,
-.program-strip-item:hover {
+html:not(.tv-platform):not(.webos-device) .program-strip-item:hover {
   background-color: var(--primary-accent);
   border-color: #ffffff;
 }
 
 .program-strip-item.focused .strip-item-time,
-.program-strip-item:hover .strip-item-time {
+html:not(.tv-platform):not(.webos-device) .program-strip-item:hover .strip-item-time {
   color: #ffffff;
 }
 
@@ -2220,7 +2255,8 @@ html[dir="ltr"] #vod-search-input {
   padding: 18px 28px;
 }
 
-.guide-list-col {
+.guide-list-col,
+#guide-programmes-list {
   flex: 1 1 62%;
   width: 62%;
   min-width: 0;
@@ -2232,9 +2268,11 @@ html[dir="ltr"] #vod-search-input {
   padding-left: 18px;
   scroll-padding-top: 16px;
   scroll-padding-bottom: 18px;
+  contain: layout style;
 }
 
-html[dir="ltr"] .guide-list-col {
+html[dir="ltr"] .guide-list-col,
+html[dir="ltr"] #guide-programmes-list {
   padding-left: 0;
   padding-right: 18px;
 }
@@ -2242,6 +2280,7 @@ html[dir="ltr"] .guide-list-col {
 #vod-results-list {
   scroll-padding-top: 16px;
   scroll-padding-bottom: 18px;
+  contain: layout style;
 }
 
 .vod-result-card {
@@ -2254,7 +2293,8 @@ html[dir="ltr"] .guide-list-col {
   border: 1px solid rgba(148, 163, 184, 0.14);
   text-align: right;
   cursor: pointer;
-  contain: layout style;
+  contain: layout style paint;
+  will-change: auto;
   transition: background-color 0.08s ease, border-color 0.08s ease, transform 0.08s ease, box-shadow 0.08s ease;
 }
 
@@ -2262,9 +2302,9 @@ html[dir="ltr"] .vod-result-card {
   text-align: left;
 }
 
-.vod-result-card:hover,
 .vod-result-card:focus,
-.vod-result-card.focused {
+.vod-result-card.focused,
+html:not(.tv-platform):not(.webos-device) .vod-result-card:hover {
   background-color: var(--primary-accent);
   border-color: #ffffff;
   outline: none;
@@ -2471,7 +2511,8 @@ html[dir="ltr"] .vod-play-cta {
   background-color: var(--bg-card);
   border: 1px solid rgba(148, 163, 184, 0.08);
   cursor: pointer;
-  contain: content;
+  contain: layout style paint;
+  will-change: auto;
   transition: background-color 0.07s ease, border-color 0.07s ease;
 }
 
@@ -2481,7 +2522,7 @@ html[dir="ltr"] .vod-play-cta {
 }
 
 .guide-prog-item.focused,
-.guide-prog-item:hover {
+html:not(.tv-platform):not(.webos-device) .guide-prog-item:hover {
   background-color: var(--primary-accent);
   border-color: #ffffff;
 }
@@ -2607,8 +2648,17 @@ html[dir="ltr"] .vod-play-cta {
 }
 
 /* ==========================================================================
-   Settings Modal Tabs (6-Tab Sleek Header Fit + Sources / Channels / Perf / Appearance / AV / About)
+   Settings Modal Tabs (7-Tab Single-Line Header Fit + ⚡ ביצועים Tab)
    ========================================================================== */
+
+#settings-modal .modal-header {
+  padding: 14px 22px;
+}
+
+#settings-modal .modal-close-btn {
+  padding: 8px 14px;
+  font-size: 16px;
+}
 
 .settings-tabs-bar {
   display: flex;
@@ -2616,34 +2666,62 @@ html[dir="ltr"] .vod-play-cta {
   flex: 1;
   min-width: 0;
   flex-wrap: nowrap;
-  margin-left: 12px;
+  margin-left: 10px;
+}
+
+html[dir="ltr"] .settings-tabs-bar {
+  margin-left: 0;
+  margin-right: 10px;
 }
 
 .settings-tab-btn {
   background-color: rgba(148, 163, 184, 0.08);
   color: #cbd5e1;
   border: 1px solid var(--border-subtle);
-  padding: 9px 16px;
-  border-radius: 11px;
-  font-size: 19px;
+  padding: 10px 13px;
+  border-radius: 10px;
+  font-size: 16px;
   font-weight: 800;
-  margin-left: 8px;
+  margin-left: 6px;
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
   transition: background-color 0.1s ease, border-color 0.1s ease, color 0.1s ease;
 }
 
+html[dir="ltr"] .settings-tab-btn {
+  margin-left: 0;
+  margin-right: 6px;
+}
+
 @media (max-width: 1480px) {
   .settings-tab-btn {
-    font-size: 16px;
-    padding: 8px 12px;
-    margin-left: 6px;
+    font-size: 15px;
+    padding: 8px 11px;
+    margin-left: 5px;
+  }
+  html[dir="ltr"] .settings-tab-btn {
+    margin-left: 0;
+    margin-right: 5px;
   }
 }
 
-.settings-tab-btn:last-child {
+.settings-tab-btn:last-child,
+html[dir="ltr"] .settings-tab-btn:last-child {
   margin-left: 0;
+  margin-right: 0;
+}
+
+#tab-btn-turbo:not(.active):not(.focused):not(:focus):not(:hover) {
+  background-color: rgba(245, 158, 11, 0.12);
+  border-color: rgba(56, 189, 248, 0.44);
+  color: #fde68a;
+}
+
+#tab-btn-turbo.active:not(.focused):not(:focus):not(:hover) {
+  background-color: rgba(2, 132, 199, 0.34);
+  border-color: #fbbf24;
+  color: #ffffff;
 }
 
 .settings-tab-btn.active {
@@ -2653,10 +2731,12 @@ html[dir="ltr"] .vod-play-cta {
 }
 
 .settings-tab-btn.focused,
+.settings-tab-btn:focus,
 .settings-tab-btn:hover {
   background-color: var(--primary-accent);
   border-color: #ffffff;
   color: #ffffff;
+  outline: none;
 }
 
 .pc-sync-box {
@@ -2999,7 +3079,8 @@ html[dir="ltr"] #ui-sleep-options button:nth-child(4n) {
   flex-wrap: wrap;
 }
 
-.channel-editor-list {
+.channel-editor-list,
+#channel-editor-list {
   flex: 1;
   min-height: 0;
   position: relative;
@@ -3010,6 +3091,7 @@ html[dir="ltr"] #ui-sleep-options button:nth-child(4n) {
   padding: 12px;
   scroll-padding-top: 16px;
   scroll-padding-bottom: 18px;
+  contain: layout style;
 }
 
 .editor-channel-row {
@@ -3021,7 +3103,8 @@ html[dir="ltr"] #ui-sleep-options button:nth-child(4n) {
   padding: 10px 16px;
   border-radius: 12px;
   margin-bottom: 8px;
-  contain: content;
+  contain: layout style paint;
+  will-change: auto;
 }
 
 .editor-channel-row.disabled-channel {
@@ -3096,6 +3179,30 @@ html[dir="ltr"] #ui-sleep-options button:nth-child(4n) {
   background-color: var(--primary-accent);
   border-color: #ffffff;
   color: #ffffff;
+}
+
+#btn-editor-load-more {
+  display: block;
+  width: 100%;
+  margin: 6px 0 4px;
+  padding: 12px 20px;
+  font-size: 18px;
+  font-weight: 800;
+  text-align: center;
+  border-radius: 12px;
+  background-color: var(--accent-surface);
+  border: 1px solid var(--accent-border);
+  color: var(--primary-bright);
+  cursor: pointer;
+}
+
+#btn-editor-load-more.focused,
+#btn-editor-load-more:focus,
+#btn-editor-load-more:hover {
+  background-color: var(--primary-accent);
+  border-color: #ffffff;
+  color: #ffffff;
+  outline: none;
 }
 
 /* ==========================================================================
@@ -3345,6 +3452,170 @@ html[dir="ltr"] #ui-sleep-options button:nth-child(4n) {
 .perf-section-card .perf-action-btns .btn-tv-secondary:first-child,
 .perf-section-card .perf-action-btns .btn-tv-primary:first-child {
   margin-right: 0;
+}
+
+/* ==========================================================================
+   Dedicated ⚡ ביצועים Tab (#settings-tab-turbo) — Zero-Blur Telemetry & Controls
+   ========================================================================== */
+
+#perf-live-telemetry.perf-section-card {
+  border-color: var(--accent-border-soft);
+}
+
+.turbo-telemetry-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  justify-content: flex-start;
+  margin-bottom: 10px;
+}
+
+.turbo-metric-box {
+  width: 32%;
+  margin-left: 2%;
+  margin-bottom: 8px;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+
+.turbo-metric-box:nth-child(3n) {
+  margin-left: 0;
+}
+
+html[dir="ltr"] .turbo-metric-box {
+  margin-left: 0;
+  margin-right: 2%;
+}
+
+html[dir="ltr"] .turbo-metric-box:nth-child(3n) {
+  margin-right: 0;
+}
+
+.turbo-metric-val {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--primary-bright);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.turbo-metric-lbl {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-top: 3px;
+  line-height: 1.25;
+}
+
+.turbo-telemetry-actions,
+.turbo-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 4px;
+}
+
+#btn-run-perf-boost {
+  background-color: var(--primary-accent);
+  border: 1px solid var(--primary-bright);
+  color: #ffffff;
+  font-size: 18px;
+  font-weight: 800;
+  padding: 10px 20px;
+  border-radius: 11px;
+  cursor: pointer;
+  margin-left: 10px;
+  margin-right: 0;
+  white-space: nowrap;
+}
+
+html[dir="ltr"] #btn-run-perf-boost {
+  margin-left: 0;
+  margin-right: 10px;
+}
+
+#btn-run-perf-boost.focused,
+#btn-run-perf-boost:focus,
+#btn-run-perf-boost:hover {
+  background-color: #0369a1;
+  border-color: #ffffff;
+  color: #ffffff;
+  outline: none;
+}
+
+#btn-reset-perf-prefs {
+  background-color: rgba(148, 163, 184, 0.12);
+  border: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+  font-size: 17px;
+  font-weight: 700;
+  padding: 10px 18px;
+  border-radius: 11px;
+  cursor: pointer;
+  margin-right: 0;
+  white-space: nowrap;
+}
+
+#btn-reset-perf-prefs.focused,
+#btn-reset-perf-prefs:focus,
+#btn-reset-perf-prefs:hover {
+  background-color: var(--primary-accent);
+  border-color: #ffffff;
+  color: #ffffff;
+  outline: none;
+}
+
+#turbo-preset-options,
+#perf-virtual-options,
+#perf-hold-options,
+#perf-settle-options,
+#perf-prevcap-options,
+#perf-nativehls-options,
+#perf-audiodsp-options,
+#perf-epgdays-options,
+#perf-logos-options,
+#perf-gpuflat-options {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+#turbo-preset-options > .perf-option-btn,
+#perf-hold-options > .perf-option-btn,
+#perf-nativehls-options > .perf-option-btn,
+#perf-audiodsp-options > .perf-option-btn,
+#perf-gpuflat-options > .perf-option-btn {
+  width: 49%;
+}
+
+#perf-virtual-options > .perf-option-btn,
+#perf-prevcap-options > .perf-option-btn,
+#perf-epgdays-options > .perf-option-btn,
+#perf-logos-options > .perf-option-btn {
+  width: 32.3%;
+}
+
+#perf-settle-options > .perf-option-btn {
+  width: 24%;
+}
+
+#btn-turbo-webos:not(.active-option):not(.focused):not(:focus):not(:hover) {
+  border-color: rgba(245, 158, 11, 0.42);
+}
+
+#btn-turbo-webos.active-option:not(.focused):not(:focus):not(:hover) {
+  background-color: rgba(2, 132, 199, 0.32);
+  border-color: #fbbf24;
 }
 
 /* ==========================================================================
@@ -4548,6 +4819,16 @@ html.ui-scale-lg .epg-synopsis { font-size: 20px; }
 html.ui-scale-lg .osd-channel-title { font-size: 40px; }
 html.ui-scale-lg .osd-epg-title { font-size: 31px; }
 html.ui-scale-lg .top-nav-btn { font-size: 21px; padding: 8px 16px; }
+html.ui-scale-lg .settings-tab-btn { font-size: 16px; padding: 10px 13px; margin-left: 6px; }
+html[dir="ltr"].ui-scale-lg .settings-tab-btn { margin-left: 0; margin-right: 6px; }
+html.ui-scale-lg .settings-tab-btn:last-child,
+html[dir="ltr"].ui-scale-lg .settings-tab-btn:last-child { margin-left: 0; margin-right: 0; }
+@media (max-width: 1480px) {
+  html.ui-scale-lg .settings-tab-btn { font-size: 15px; padding: 8px 11px; margin-left: 5px; }
+  html[dir="ltr"].ui-scale-lg .settings-tab-btn { margin-left: 0; margin-right: 5px; }
+  html.ui-scale-lg .settings-tab-btn:last-child,
+  html[dir="ltr"].ui-scale-lg .settings-tab-btn:last-child { margin-left: 0; margin-right: 0; }
+}
 
 /* ==========================================================================
    Shared UI Contract: Declutter & Visibility Toggles
@@ -4942,7 +5223,11 @@ html.ui-radius-sharp #sleep-countdown-bar,
 html.ui-radius-sharp #btn-sleep-stay-awake,
 html.ui-radius-sharp #voice-transcript-text,
 html.ui-radius-sharp #btn-voice-cancel,
-html.ui-radius-sharp .channel-vod-badge {
+html.ui-radius-sharp .channel-vod-badge,
+html.ui-radius-sharp .turbo-metric-box,
+html.ui-radius-sharp #btn-run-perf-boost,
+html.ui-radius-sharp #btn-reset-perf-prefs,
+html.ui-radius-sharp #btn-editor-load-more {
   border-radius: 4px;
 }
 
@@ -5063,8 +5348,15 @@ html.ui-radius-pill .vod-type-pill,
 html.ui-radius-pill .vod-play-cta,
 html.ui-radius-pill #btn-sleep-stay-awake,
 html.ui-radius-pill #btn-voice-cancel,
-html.ui-radius-pill .channel-vod-badge {
+html.ui-radius-pill .channel-vod-badge,
+html.ui-radius-pill #btn-run-perf-boost,
+html.ui-radius-pill #btn-reset-perf-prefs,
+html.ui-radius-pill #btn-editor-load-more {
   border-radius: 999px;
+}
+
+html.ui-radius-pill .turbo-metric-box {
+  border-radius: 18px;
 }
 
 html.ui-radius-sharp .modal-settings-card,
@@ -5305,67 +5597,67 @@ html.ui-fx-light .ui-pref-card {
 }
 
 /* Focus Styles: Glow (Soft Halo) / Border (Crisp 3px Outline) / Solid (Full Accent Fill) */
-html.ui-focus-glow:not(.ui-fx-flat) .channel-item.focused,
-html.ui-focus-glow:not(.ui-fx-flat) .program-strip-item.focused,
-html.ui-focus-glow:not(.ui-fx-flat) .program-strip-item:hover,
-html.ui-focus-glow:not(.ui-fx-flat) .guide-prog-item.focused,
-html.ui-focus-glow:not(.ui-fx-flat) .guide-prog-item:hover,
-html.ui-focus-glow:not(.ui-fx-flat) .top-nav-btn.focused,
-html.ui-focus-glow:not(.ui-fx-flat) .top-nav-btn:hover,
-html.ui-focus-glow:not(.ui-fx-flat) .btn-card-guide.focused,
-html.ui-focus-glow:not(.ui-fx-flat) .btn-card-guide:hover,
-html.ui-focus-glow:not(.ui-fx-flat) .guide-day-tab.focused,
-html.ui-focus-glow:not(.ui-fx-flat) .guide-day-tab:hover,
-html.ui-focus-glow:not(.ui-fx-flat) .settings-tab-btn.focused,
-html.ui-focus-glow:not(.ui-fx-flat) .settings-tab-btn:hover,
-html.ui-focus-glow:not(.ui-fx-flat) .source-item-btn.focused,
-html.ui-focus-glow:not(.ui-fx-flat) .source-item-btn:hover,
-html.ui-focus-glow:not(.ui-fx-flat) .btn-tv-secondary.focused,
-html.ui-focus-glow:not(.ui-fx-flat) .btn-tv-secondary:hover,
-html.ui-focus-glow:not(.ui-fx-flat) .editor-btn.focused,
-html.ui-focus-glow:not(.ui-fx-flat) .editor-btn:hover,
-html.ui-focus-glow:not(.ui-fx-flat) .perf-option-btn.focused,
-html.ui-focus-glow:not(.ui-fx-flat) .perf-option-btn:hover,
-html.ui-focus-glow:not(.ui-fx-flat) .kb-key.focused,
-html.ui-focus-glow:not(.ui-fx-flat) .kb-key:hover,
-html.ui-focus-glow:not(.ui-fx-flat) .guide-scope-btn.focused,
-html.ui-focus-glow:not(.ui-fx-flat) .guide-scope-btn:focus,
-html.ui-focus-glow:not(.ui-fx-flat) .guide-scope-btn:hover,
-html.ui-focus-glow:not(.ui-fx-flat) #btn-vod-only-past.focused,
-html.ui-focus-glow:not(.ui-fx-flat) #btn-vod-only-past:focus,
-html.ui-focus-glow:not(.ui-fx-flat) #btn-vod-only-past:hover,
-html.ui-focus-glow:not(.ui-fx-flat) .vod-result-card.focused,
-html.ui-focus-glow:not(.ui-fx-flat) .vod-result-card:focus,
-html.ui-focus-glow:not(.ui-fx-flat) .vod-result-card:hover,
-html.ui-focus-glow:not(.ui-fx-flat) #btn-voice-cancel.focused,
-html.ui-focus-glow:not(.ui-fx-flat) #btn-voice-cancel:focus,
-html.ui-focus-glow:not(.ui-fx-flat) #btn-voice-cancel:hover {
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .channel-item.focused,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .program-strip-item.focused,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .program-strip-item:hover,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .guide-prog-item.focused,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .guide-prog-item:hover,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .top-nav-btn.focused,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .top-nav-btn:hover,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .btn-card-guide.focused,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .btn-card-guide:hover,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .guide-day-tab.focused,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .guide-day-tab:hover,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .settings-tab-btn.focused,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .settings-tab-btn:hover,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .source-item-btn.focused,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .source-item-btn:hover,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .btn-tv-secondary.focused,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .btn-tv-secondary:hover,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .editor-btn.focused,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .editor-btn:hover,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .perf-option-btn.focused,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .perf-option-btn:hover,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .kb-key.focused,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .kb-key:hover,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .guide-scope-btn.focused,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .guide-scope-btn:focus,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .guide-scope-btn:hover,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) #btn-vod-only-past.focused,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) #btn-vod-only-past:focus,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) #btn-vod-only-past:hover,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .vod-result-card.focused,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .vod-result-card:focus,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .vod-result-card:hover,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) #btn-voice-cancel.focused,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) #btn-voice-cancel:focus,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) #btn-voice-cancel:hover {
   background-color: var(--accent-surface-strong);
   border-color: var(--primary-bright);
   color: #ffffff;
   box-shadow: 0 0 0 2px var(--accent-ring), 0 0 14px var(--accent-ring) !important;
 }
 
-html.ui-focus-glow:not(.ui-fx-flat) .btn-tv-primary.focused,
-html.ui-focus-glow:not(.ui-fx-flat) .btn-tv-primary:hover,
-html.ui-focus-glow:not(.ui-fx-flat) #btn-sleep-stay-awake.focused,
-html.ui-focus-glow:not(.ui-fx-flat) #btn-sleep-stay-awake:focus,
-html.ui-focus-glow:not(.ui-fx-flat) #btn-sleep-stay-awake:hover {
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .btn-tv-primary.focused,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .btn-tv-primary:hover,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) #btn-sleep-stay-awake.focused,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) #btn-sleep-stay-awake:focus,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) #btn-sleep-stay-awake:hover {
   background-color: var(--primary-accent);
   border-color: #ffffff;
   color: #ffffff;
   box-shadow: 0 0 0 2px var(--accent-ring), 0 0 14px var(--accent-ring) !important;
 }
 
-html.ui-focus-glow:not(.ui-fx-flat) .channel-item.active.focused {
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .channel-item.active.focused {
   border-color: #fde68a;
   box-shadow: 0 0 0 2px rgba(253, 230, 138, 0.48), 0 0 14px rgba(245, 158, 11, 0.30) !important;
 }
 
-html.ui-focus-glow:not(.ui-fx-flat) .modal-close-btn.focused,
-html.ui-focus-glow:not(.ui-fx-flat) .modal-close-btn:hover,
-html.ui-focus-glow:not(.ui-fx-flat) .osd-exit-btn.focused,
-html.ui-focus-glow:not(.ui-fx-flat) .osd-exit-btn:hover {
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .modal-close-btn.focused,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .modal-close-btn:hover,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .osd-exit-btn.focused,
+html.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .osd-exit-btn:hover {
   background-color: var(--danger-color);
   border-color: #ffffff;
   color: #ffffff;
@@ -5583,28 +5875,28 @@ html.tv-platform.ui-hide-list-hints #channel-list .channel-ok-pill {
 }
 
 /* Zero box-shadow blur on .tv-platform focused items (0px blur spread rings only) */
-html.tv-platform.ui-focus-glow:not(.ui-fx-flat) .channel-item.focused,
-html.tv-platform.ui-focus-glow:not(.ui-fx-flat) .program-strip-item.focused,
-html.tv-platform.ui-focus-glow:not(.ui-fx-flat) .guide-prog-item.focused,
-html.tv-platform.ui-focus-glow:not(.ui-fx-flat) .top-nav-btn.focused,
-html.tv-platform.ui-focus-glow:not(.ui-fx-flat) .btn-card-guide.focused,
-html.tv-platform.ui-focus-glow:not(.ui-fx-flat) .guide-day-tab.focused,
-html.tv-platform.ui-focus-glow:not(.ui-fx-flat) .settings-tab-btn.focused,
-html.tv-platform.ui-focus-glow:not(.ui-fx-flat) .source-item-btn.focused,
-html.tv-platform.ui-focus-glow:not(.ui-fx-flat) .btn-tv-primary.focused,
-html.tv-platform.ui-focus-glow:not(.ui-fx-flat) .btn-tv-secondary.focused,
-html.tv-platform.ui-focus-glow:not(.ui-fx-flat) .editor-btn.focused,
-html.tv-platform.ui-focus-glow:not(.ui-fx-flat) .perf-option-btn.focused,
-html.tv-platform.ui-focus-glow:not(.ui-fx-flat) .kb-key.focused,
-html.tv-platform.ui-focus-glow:not(.ui-fx-flat) .guide-scope-btn.focused,
-html.tv-platform.ui-focus-glow:not(.ui-fx-flat) #btn-vod-only-past.focused,
-html.tv-platform.ui-focus-glow:not(.ui-fx-flat) .vod-result-card.focused,
-html.tv-platform.ui-focus-glow:not(.ui-fx-flat) #btn-sleep-stay-awake.focused,
-html.tv-platform.ui-focus-glow:not(.ui-fx-flat) #btn-voice-cancel.focused {
+html.tv-platform.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .channel-item.focused,
+html.tv-platform.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .program-strip-item.focused,
+html.tv-platform.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .guide-prog-item.focused,
+html.tv-platform.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .top-nav-btn.focused,
+html.tv-platform.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .btn-card-guide.focused,
+html.tv-platform.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .guide-day-tab.focused,
+html.tv-platform.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .settings-tab-btn.focused,
+html.tv-platform.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .source-item-btn.focused,
+html.tv-platform.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .btn-tv-primary.focused,
+html.tv-platform.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .btn-tv-secondary.focused,
+html.tv-platform.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .editor-btn.focused,
+html.tv-platform.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .perf-option-btn.focused,
+html.tv-platform.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .kb-key.focused,
+html.tv-platform.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .guide-scope-btn.focused,
+html.tv-platform.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) #btn-vod-only-past.focused,
+html.tv-platform.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .vod-result-card.focused,
+html.tv-platform.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) #btn-sleep-stay-awake.focused,
+html.tv-platform.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) #btn-voice-cancel.focused {
   box-shadow: 0 0 0 2px var(--accent-ring) !important;
 }
 
-html.tv-platform.ui-focus-glow:not(.ui-fx-flat) .channel-item.active.focused {
+html.tv-platform.ui-focus-glow:not(.ui-fx-flat):not(.webos-turbo):not(.ui-gpu-flat) .channel-item.active.focused {
   box-shadow: 0 0 0 2px rgba(253, 230, 138, 0.48) !important;
 }
 
@@ -5659,8 +5951,19 @@ html.tv-platform .fullscreen-osd,
   transform: none !important;
 }
 
-html.tv-platform:not(.ui-anim-off) #sleep-countdown-bar {
-  transition: width 0.9s linear, transform 0.9s linear !important;
+.tv-platform .epg-progress-fill,
+.tv-platform .channel-mini-progress-fill,
+.tv-platform #sleep-countdown-bar,
+.tv-platform .sleep-countdown-bar,
+html.webos-device .epg-progress-fill,
+html.webos-device .channel-mini-progress-fill,
+html.webos-device #sleep-countdown-bar,
+html.webos-device .sleep-countdown-bar,
+html.webos-turbo .epg-progress-fill,
+html.webos-turbo .channel-mini-progress-fill,
+html.webos-turbo #sleep-countdown-bar,
+html.webos-turbo .sleep-countdown-bar {
+  transition: none !important;
 }
 
 .tv-platform #power-save-screen {
@@ -5794,8 +6097,7 @@ html.tv-platform.ui-anim-off .boot-splash {
 /* Safe Paint Containment (NEVER contain: strict on video/preview) */
 .channel-list-panel,
 .channel-details-card,
-.timeline-card,
-.channel-item {
+.timeline-card {
   contain: layout style;
 }
 
@@ -5803,12 +6105,21 @@ html.tv-platform.ui-anim-off .boot-splash {
 .tv-platform .channel-details-card,
 .tv-platform .timeline-card,
 .tv-platform .channel-list,
-.tv-platform .channel-program-strip,
+.tv-platform #guide-programmes-list,
+.tv-platform #program-episodes-list,
+.tv-platform #channel-editor-list,
+.tv-platform .channel-program-strip {
+  contain: layout style;
+  will-change: auto;
+}
+
 .tv-platform .channel-item,
 .tv-platform .program-strip-item,
 .tv-platform .guide-prog-item,
-.tv-platform .editor-channel-row {
-  contain: layout style;
+.tv-platform .editor-channel-row,
+.tv-platform .vod-result-card,
+.tv-platform .program-episode-row {
+  contain: layout style paint;
   will-change: auto;
 }
 
@@ -6088,13 +6399,15 @@ html[dir="ltr"] .program-episodes-title-col {
   text-overflow: ellipsis;
 }
 
-.program-episodes-list {
+.program-episodes-list,
+#program-episodes-list {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   scroll-padding-top: 12px;
   scroll-padding-bottom: 12px;
   padding-left: 4px;
+  contain: layout style;
 }
 
 .program-episode-row {
@@ -6107,15 +6420,17 @@ html[dir="ltr"] .program-episodes-title-col {
   padding: 14px 18px;
   margin-bottom: 10px;
   cursor: pointer;
+  contain: layout style paint;
+  will-change: auto;
 }
 
 .program-episode-row:last-child {
   margin-bottom: 0;
 }
 
-.program-episode-row:hover,
 .program-episode-row:focus,
-.program-episode-row.focused {
+.program-episode-row.focused,
+html:not(.tv-platform):not(.webos-device) .program-episode-row:hover {
   background-color: #172a4a;
   border-color: var(--primary-bright);
   outline: none;
@@ -6224,7 +6539,310 @@ html[dir="ltr"] .ep-main-col {
 
 .tv-platform .program-episode-row,
 .tv-platform .btn-episodes-pill,
-.tv-platform .osd-episodes-btn {
+.tv-platform .osd-episodes-btn,
+.tv-platform #btn-run-perf-boost,
+.tv-platform #btn-reset-perf-prefs,
+.tv-platform #btn-editor-load-more {
   transition: none !important;
   box-shadow: none !important;
+}
+
+/* ==========================================================================
+   v5.8.0 LG webOS Mali GPU, Compositor & Turbo Mode Engine (Classic)
+   Zero-Blur, Zero-Gradient Fill-Rate, Zero-Shadow, Layer Hygiene & Instant Scroll
+   ========================================================================== */
+
+/* Instant programmatic scrollTop for D-pad navigation (zero smooth-scroll lag) */
+.tv-platform .channel-list,
+.tv-platform #channel-list,
+.tv-platform .guide-list-col,
+.tv-platform #guide-programmes-list,
+.tv-platform .program-episodes-list,
+.tv-platform #program-episodes-list,
+.tv-platform .channel-editor-list,
+.tv-platform #channel-editor-list,
+.tv-platform .m3u-sources-list,
+.tv-platform .search-results-list,
+.tv-platform .modal-body,
+.tv-platform .disclaimer-body,
+.tv-platform .ota-popup-body,
+.tv-platform #vod-results-list,
+html.webos-device .channel-list,
+html.webos-device #channel-list,
+html.webos-device .guide-list-col,
+html.webos-device #guide-programmes-list,
+html.webos-device .program-episodes-list,
+html.webos-device #program-episodes-list,
+html.webos-device .channel-editor-list,
+html.webos-device #channel-editor-list,
+html.webos-device .m3u-sources-list,
+html.webos-device .search-results-list,
+html.webos-device .modal-body,
+html.webos-device .disclaimer-body,
+html.webos-device .ota-popup-body,
+html.webos-device #vod-results-list,
+html.webos-turbo .channel-list,
+html.webos-turbo #channel-list,
+html.webos-turbo .guide-list-col,
+html.webos-turbo #guide-programmes-list,
+html.webos-turbo .program-episodes-list,
+html.webos-turbo #program-episodes-list,
+html.webos-turbo .channel-editor-list,
+html.webos-turbo #channel-editor-list,
+html.webos-turbo .m3u-sources-list,
+html.webos-turbo .search-results-list,
+html.webos-turbo .modal-body,
+html.webos-turbo .disclaimer-body,
+html.webos-turbo .ota-popup-body,
+html.webos-turbo #vod-results-list {
+  scroll-behavior: auto !important;
+}
+
+/* Zero idle keyframe repaints on LG webOS & Turbo mode */
+html.platform-webos .live-pulse,
+html.platform-webos .osd-live-tag,
+html.platform-webos .splash-logo,
+html.platform-webos .boot-logo,
+html.platform-webos .splash-bar-fill,
+html.platform-webos .surf-dot,
+html.platform-webos .vod-type-pill.is-live::before,
+html.platform-webos #voice-mic-ring,
+html.webos-device .live-pulse,
+html.webos-device .osd-live-tag,
+html.webos-device .splash-logo,
+html.webos-device .boot-logo,
+html.webos-device .splash-bar-fill,
+html.webos-device .surf-dot,
+html.webos-device .vod-type-pill.is-live::before,
+html.webos-device #voice-mic-ring,
+html.webos-turbo .live-pulse,
+html.webos-turbo .osd-live-tag,
+html.webos-turbo .splash-logo,
+html.webos-turbo .boot-logo,
+html.webos-turbo .splash-bar-fill,
+html.webos-turbo .surf-dot,
+html.webos-turbo .vod-type-pill.is-live::before,
+html.webos-turbo #voice-mic-ring {
+  animation: none !important;
+}
+
+/* Clean compositor promotion ONLY for #fullscreen-osd, #channel-list, and active .modal-card */
+#channel-list,
+#fullscreen-osd:not(.hidden),
+.modal-backdrop:not(.hidden) > .modal-card {
+  backface-visibility: hidden;
+}
+
+.modal-backdrop.hidden > .modal-card,
+#fullscreen-osd.hidden {
+  will-change: auto !important;
+  transform: none !important;
+}
+
+.channel-item,
+.vod-result-card,
+.editor-channel-row,
+.program-episode-row,
+.guide-prog-item,
+.program-strip-item {
+  will-change: auto !important;
+}
+
+/* Solid high-opacity modal backdrops with zero backdrop-filter */
+.tv-platform .modal-backdrop,
+.tv-platform #sleep-warning-modal,
+.tv-platform #voice-overlay,
+.tv-platform #disclaimer-modal,
+html.webos-device .modal-backdrop,
+html.webos-device #sleep-warning-modal,
+html.webos-device #voice-overlay,
+html.webos-device #disclaimer-modal,
+html.webos-turbo .modal-backdrop,
+html.webos-turbo #sleep-warning-modal,
+html.webos-turbo #voice-overlay,
+html.webos-turbo #disclaimer-modal {
+  background-color: rgba(4, 7, 14, 0.94) !important;
+  background-image: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+html.webos-turbo *,
+html.webos-turbo *::before,
+html.webos-turbo *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* Clean low-band fullscreen OSD scrim under webos-turbo & ui-gpu-flat */
+html.webos-turbo:not(.ui-osd-minimal) .fullscreen-osd,
+html.ui-gpu-flat:not(.ui-osd-minimal) .fullscreen-osd {
+  background-color: rgba(4, 7, 14, 0.92);
+  background-image: none !important;
+}
+
+html.webos-turbo.ui-osd-minimal .fullscreen-osd,
+html.ui-gpu-flat.ui-osd-minimal .fullscreen-osd {
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+/* Zero transitions & zero shadows under webos-turbo & ui-gpu-flat */
+html.webos-turbo .program-strip-item,
+html.webos-turbo .channel-item,
+html.webos-turbo .vod-result-card,
+html.webos-turbo .program-episode-row,
+html.webos-turbo .editor-channel-row,
+html.webos-turbo .guide-prog-item,
+html.webos-turbo .perf-option-btn,
+html.webos-turbo .settings-tab-btn,
+html.webos-turbo .top-nav-btn,
+html.webos-turbo .focusable,
+html.ui-gpu-flat .program-strip-item {
+  transition: none !important;
+  transform: none !important;
+}
+
+html.webos-turbo .channel-item,
+html.webos-turbo .vod-result-card,
+html.webos-turbo .program-episode-row,
+html.webos-turbo .editor-channel-row,
+html.webos-turbo .guide-prog-item,
+html.webos-turbo .program-strip-item,
+html.webos-turbo .perf-option-btn,
+html.webos-turbo .top-header,
+html.webos-turbo .brand-badge,
+html.webos-turbo .top-nav-btn,
+html.webos-turbo .osd-card,
+html.webos-turbo .modal-card,
+html.webos-turbo .channel-list-panel,
+html.webos-turbo .channel-details-card,
+html.webos-turbo .turbo-metric-box,
+html.webos-turbo #sleep-warning-card,
+html.webos-turbo .voice-card,
+html.webos-turbo #numeric-zap-preview,
+html.ui-gpu-flat .channel-item,
+html.ui-gpu-flat .vod-result-card,
+html.ui-gpu-flat .program-episode-row,
+html.ui-gpu-flat .editor-channel-row,
+html.ui-gpu-flat .guide-prog-item,
+html.ui-gpu-flat .program-strip-item,
+html.ui-gpu-flat .perf-option-btn,
+html.ui-gpu-flat .top-header,
+html.ui-gpu-flat .brand-badge,
+html.ui-gpu-flat .top-nav-btn,
+html.ui-gpu-flat .osd-card,
+html.ui-gpu-flat .modal-card,
+html.ui-gpu-flat .channel-list-panel,
+html.ui-gpu-flat .channel-details-card,
+html.ui-gpu-flat .turbo-metric-box,
+html.ui-gpu-flat #sleep-warning-card,
+html.ui-gpu-flat .voice-card,
+html.ui-gpu-flat #numeric-zap-preview {
+  box-shadow: none !important;
+  text-shadow: none !important;
+}
+
+/* Solid color fills replacing per-row linear-gradients (Mali GPU fill-rate boost) */
+html.webos-turbo .channel-item,
+html.webos-turbo .vod-result-card,
+html.webos-turbo .program-episode-row,
+html.webos-turbo .perf-option-btn,
+html.webos-turbo .program-strip-item,
+html.webos-turbo .guide-prog-item,
+html.webos-turbo .channel-mini-progress-fill,
+html.webos-turbo .epg-progress-fill,
+html.ui-gpu-flat .channel-item,
+html.ui-gpu-flat .vod-result-card,
+html.ui-gpu-flat .program-episode-row,
+html.ui-gpu-flat .perf-option-btn,
+html.ui-gpu-flat .program-strip-item,
+html.ui-gpu-flat .guide-prog-item,
+html.ui-gpu-flat .channel-mini-progress-fill,
+html.ui-gpu-flat .epg-progress-fill {
+  background-image: none !important;
+}
+
+html.webos-turbo .channel-mini-progress-fill,
+html.ui-gpu-flat .channel-mini-progress-fill {
+  background-color: var(--primary-bright);
+}
+
+html.webos-turbo .channel-item.focused .channel-mini-progress-fill,
+html.ui-gpu-flat .channel-item.focused .channel-mini-progress-fill {
+  background-color: #ffffff;
+}
+
+html.webos-turbo .channel-mini-progress-fill.ending-soon,
+html.ui-gpu-flat .channel-mini-progress-fill.ending-soon {
+  background-color: #f59e0b;
+}
+
+/* Crisp 2px solid high-contrast focus borders when shadows are stripped */
+html.webos-turbo .channel-item.focused,
+html.webos-turbo .vod-result-card.focused,
+html.webos-turbo .program-episode-row.focused,
+html.webos-turbo .guide-prog-item.focused,
+html.webos-turbo .program-strip-item.focused,
+html.webos-turbo .perf-option-btn.focused,
+html.webos-turbo .settings-tab-btn.focused,
+html.webos-turbo .top-nav-btn.focused,
+html.ui-gpu-flat .channel-item.focused,
+html.ui-gpu-flat .vod-result-card.focused,
+html.ui-gpu-flat .program-episode-row.focused,
+html.ui-gpu-flat .guide-prog-item.focused,
+html.ui-gpu-flat .program-strip-item.focused,
+html.ui-gpu-flat .perf-option-btn.focused,
+html.ui-gpu-flat .settings-tab-btn.focused,
+html.ui-gpu-flat .top-nav-btn.focused {
+  box-shadow: none !important;
+  text-shadow: none !important;
+  border-color: #ffffff !important;
+  outline: 2px solid #ffffff;
+  outline-offset: -2px;
+}
+
+html.webos-turbo .channel-item.active.focused,
+html.ui-gpu-flat .channel-item.active.focused {
+  box-shadow: none !important;
+  text-shadow: none !important;
+  border-color: #fde68a !important;
+  outline: 2px solid #fde68a;
+  outline-offset: -2px;
+}
+
+html.webos-turbo.ui-focus-border .channel-item.focused,
+html.webos-turbo.ui-focus-border .vod-result-card.focused,
+html.webos-turbo.ui-focus-border .program-episode-row.focused,
+html.webos-turbo.ui-focus-border .perf-option-btn.focused,
+html.ui-gpu-flat.ui-focus-border .channel-item.focused,
+html.ui-gpu-flat.ui-focus-border .vod-result-card.focused,
+html.ui-gpu-flat.ui-focus-border .program-episode-row.focused,
+html.ui-gpu-flat.ui-focus-border .perf-option-btn.focused {
+  background-color: var(--bg-card-hover) !important;
+  border-color: var(--primary-bright) !important;
+  outline: 2px solid var(--primary-bright);
+  outline-offset: -2px;
+}
+
+/* OLED + webos-turbo / ui-gpu-flat pure #000000 zero-subpixel-power fast clear */
+html.ui-bg-oled.webos-turbo,
+html.ui-bg-oled.webos-turbo body,
+html.ui-bg-oled.webos-turbo .app-shell,
+html.ui-bg-oled.webos-turbo .boot-splash,
+html.ui-bg-oled.webos-turbo .color-bar,
+html.ui-bg-oled.ui-gpu-flat,
+html.ui-bg-oled.ui-gpu-flat body,
+html.ui-bg-oled.ui-gpu-flat .app-shell,
+html.ui-bg-oled.ui-gpu-flat .boot-splash {
+  background-color: #000000 !important;
+  background-image: none !important;
+}
+
+html.ui-bg-oled.webos-turbo .channel-list-panel,
+html.ui-bg-oled.webos-turbo .channel-details-card,
+html.ui-bg-oled.webos-turbo .top-header,
+html.ui-bg-oled.webos-turbo .modal-card {
+  background-color: #05070b !important;
+  background-image: none !important;
 }
