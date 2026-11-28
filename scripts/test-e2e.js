@@ -528,7 +528,7 @@ async function verifySettingsScrollingForTheme(page, theme) {
     const hdrRect = hdrEl ? hdrEl.getBoundingClientRect() : null;
     const tabTop0 = tabBtns[0] ? tabBtns[0].getBoundingClientRect().top : 0;
     const headerRowEls = tabBtns.concat(closeBtn ? [closeBtn] : []);
-    const tabsSingleLine = tabBtns.length === 6 && headerRowEls.every((b) => {
+    const tabsSingleLine = tabBtns.length === 7 && headerRowEls.every((b) => {
       const r = b.getBoundingClientRect();
       const horizOk = !hdrRect || (r.left >= hdrRect.left - 2 && r.right <= hdrRect.right + 2);
       return r.width > 0 && Math.abs(r.top - tabTop0) <= 6 && horizOk && b.scrollWidth <= b.clientWidth + 2;
@@ -760,15 +760,19 @@ async function verifyUiCustomizationSuite(browser, webRoot, sampleM3u25, cached2
     assert.strictEqual(defaultsCheck.headerBadgeDisplay, 'none', 'Clean default must hide #header-version-badge');
     assert.strictEqual(defaultsCheck.backdropLeaks, 0, 'Glass .tv-platform must have 0 computed backdrop-filter elements');
 
-    // 2. D-pad navigation into #tab-btn-appearance & preset clicks
+    // 2. D-pad navigation into #tab-btn-turbo & #tab-btn-appearance & preset clicks
     await page.evaluate(() => window.app.openSettingsModal());
     await new Promise((r) => setTimeout(r, 80));
     await page.keyboard.press('ArrowLeft');
     await new Promise((r) => setTimeout(r, 60));
     await page.keyboard.press('ArrowLeft');
     await new Promise((r) => setTimeout(r, 60));
+    const focusedTurboTab = await page.evaluate(() => window.app.currentFocusedEl && window.app.currentFocusedEl.id);
+    assert.strictEqual(focusedTurboTab, 'tab-btn-turbo', 'Two ArrowLeft presses from Channels must reach #tab-btn-turbo');
+    await page.keyboard.press('ArrowLeft');
+    await new Promise((r) => setTimeout(r, 60));
     const focusedAppTab = await page.evaluate(() => window.app.currentFocusedEl && window.app.currentFocusedEl.id);
-    assert.strictEqual(focusedAppTab, 'tab-btn-appearance', 'Two ArrowLeft presses from Channels must reach #tab-btn-appearance');
+    assert.strictEqual(focusedAppTab, 'tab-btn-appearance', 'Three ArrowLeft presses from Channels must reach #tab-btn-appearance');
     await page.keyboard.press('Enter');
     await new Promise((r) => setTimeout(r, 80));
     const tabOpen = await page.evaluate(() => !document.getElementById('settings-tab-appearance').classList.contains('hidden'));
@@ -1779,7 +1783,7 @@ async function runTests() {
           assert.strictEqual(scrollRes.tabs.performance.scrollAfterUp, 0, t + ' perf tab failed to scroll back to top');
           assert.strictEqual(scrollRes.tabs.performance.seenBottomRefreshBtn, true, t + ' bottom refresh/clear buttons not reachable');
           assert.strictEqual(scrollRes.tabs.performance.channelUnchangedOnPageDown, true, t + ' PageDown inside modal must not zap TV channel');
-          assert.strictEqual(scrollRes.tabs.appearance.tabsSingleLine, true, t + ' all 6 settings tabs + close button must fit cleanly on one header line');
+          assert.strictEqual(scrollRes.tabs.appearance.tabsSingleLine, true, t + ' all 7 settings tabs + close button must fit cleanly on one header line');
           assert.strictEqual(scrollRes.tabs.appearance.resetOnSwitch, 0, t + ' appearance tab scrollTop did not reset to 0');
           assert.strictEqual(scrollRes.tabs.appearance.badItems.length, 0, t + ' appearance tab clipped focused item(s): ' + JSON.stringify(scrollRes.tabs.appearance.badItems));
           if (scrollRes.tabs.appearance.overflows) {
@@ -3684,6 +3688,121 @@ async function verifyInstantProgramEpisodesSuite(browser, webRoot, sampleM3u25, 
     assert.strictEqual(consoleErrors.length, 0, 'Instant episodes console errors: ' + consoleErrors.join('; '));
     await page.close();
     pass('instant-program-episodes-vod', '1-key Blue/E instant 7-day series episodes modal, suffix stripping, D-pad/Enter start-over & Esc restore verified');
+
+    // =========================================================================
+    // Suite 28: ⚡ ביצועים (Turbo) Tab, 4 Presets, Live Telemetry & 500-Ch Virtual List
+    // =========================================================================
+    {
+      const { page, pageErrors } = await openConfiguredPage(browser, port, {
+        width: 1920,
+        height: 1080,
+        setupFn: (sampleUrl) => {
+          window.webOSSystem = { close: function () {} };
+          localStorage.setItem('zenplay_disclaimer_accepted_v1', '1');
+          localStorage.setItem('zenplay_iptv_sources_v2', JSON.stringify([{ id: 'src_1', name: 'Test', url: sampleUrl, enabled: true }]));
+        },
+        setupArgs: ['http://127.0.0.1:' + port + '/sample.m3u']
+      });
+      await page.waitForFunction(() => Boolean(window.app), { timeout: 10000 });
+
+      // 1. Open Settings -> switch to 'turbo' tab, verify 4 presets + telemetry + boost + reset
+      await page.evaluate(() => {
+        window.app.openSettingsModal();
+        window.app.switchSettingsTab('turbo');
+      });
+      await new Promise((r) => setTimeout(r, 150));
+
+      const turboInit = await page.evaluate(() => {
+        const tabBtn = document.getElementById('tab-btn-turbo');
+        const panel = document.getElementById('settings-tab-turbo');
+        const presets = Array.from(document.querySelectorAll('#turbo-preset-options [data-turbo-preset]')).map((el) => el.dataset.turboPreset);
+        const telemetry = document.getElementById('perf-live-telemetry');
+        return {
+          hasBtn: Boolean(tabBtn),
+          panelVisible: Boolean(panel && !panel.classList.contains('hidden')),
+          presets: presets,
+          hasTelemetry: Boolean(telemetry && telemetry.textContent.trim().length > 0)
+        };
+      });
+      assert.strictEqual(turboInit.hasBtn, true, '#tab-btn-turbo must exist');
+      assert.strictEqual(turboInit.panelVisible, true, '#settings-tab-turbo must be visible');
+      assert.strictEqual(turboInit.presets.length, 4, 'Must have 4 performance presets: ' + JSON.stringify(turboInit.presets));
+      assert.strictEqual(turboInit.hasTelemetry, true, '#perf-live-telemetry must populate');
+
+      // Apply webos_turbo preset & verify class + persistence
+      await page.evaluate(() => {
+        const btn = document.querySelector('#turbo-preset-options [data-turbo-preset="webos_turbo"]');
+        if (btn) btn.click();
+      });
+      await new Promise((r) => setTimeout(r, 80));
+      const turboApplied = await page.evaluate(() => ({
+        hasTurboClass: document.documentElement.classList.contains('webos-turbo'),
+        hasGpuFlatClass: document.documentElement.classList.contains('ui-gpu-flat'),
+        savedRaw: localStorage.getItem('zenplay_perf_prefs_v1') || ''
+      }));
+      assert.strictEqual(turboApplied.hasTurboClass, true, 'webos_turbo preset must set html.webos-turbo');
+      assert.strictEqual(turboApplied.hasGpuFlatClass, true, 'webos_turbo preset must set html.ui-gpu-flat');
+      assert(turboApplied.savedRaw.indexOf('webos_turbo') !== -1, 'zenplay_perf_prefs_v1 must persist webos_turbo');
+
+      // Trigger perf boost & reset
+      await page.evaluate(() => {
+        const boostBtn = document.getElementById('btn-run-perf-boost');
+        if (boostBtn) boostBtn.click();
+        const resetBtn = document.getElementById('btn-reset-perf-prefs');
+        if (resetBtn) resetBtn.click();
+      });
+      await page.keyboard.press('Escape');
+      await new Promise((r) => setTimeout(r, 100));
+
+      // 2. Inject 500 channels & verify Virtual List DOM cap (< 70 rows) + rapid D-pad navigation
+      const vRes = await page.evaluate(() => {
+        const bigList = [];
+        for (let i = 0; i < 500; i++) {
+          bigList.push({
+            uid: 'virt_' + i,
+            id: 'virt_' + i,
+            number: i + 1,
+            name: 'ערוץ בדיקה ' + (i + 1),
+            url: 'http://127.0.0.1/live/' + i + '.m3u8',
+            category: 'בדיקה',
+            group: 'בדיקה',
+            monogram: 'עב'
+          });
+        }
+        window.app.channels = bigList;
+        window.app.visibleChannels = bigList;
+        window.app.filteredChannels = bigList;
+        window.app.focusedChannelIndex = 0;
+        window.app.renderChannelList();
+
+        const listEl = document.getElementById('channel-list');
+        const initialDomCount = listEl ? listEl.querySelectorAll('.channel-item').length : 0;
+        const hasSpacers = Boolean(listEl && listEl.querySelector('.virtual-spacer-top') && listEl.querySelector('.virtual-spacer-bottom'));
+
+        const t0 = performance.now();
+        for (let step = 0; step < 50; step++) {
+          window.app.navigate('down');
+        }
+        const elapsedMs = performance.now() - t0;
+        const afterDomCount = listEl ? listEl.querySelectorAll('.channel-item').length : 0;
+
+        return {
+          initialDomCount: initialDomCount,
+          afterDomCount: afterDomCount,
+          hasSpacers: hasSpacers,
+          focusedIdx: window.app.focusedChannelIndex,
+          avgStepMs: elapsedMs / 50
+        };
+      });
+      assert(vRes.initialDomCount > 0 && vRes.initialDomCount < 70, 'Virtual list must cap initial DOM rows (<70), got: ' + vRes.initialDomCount);
+      assert(vRes.afterDomCount > 0 && vRes.afterDomCount < 70, 'Virtual list must keep DOM rows capped after scroll (<70), got: ' + vRes.afterDomCount);
+      assert.strictEqual(vRes.hasSpacers, true, 'Virtual list must render top/bottom spacers');
+      assert.strictEqual(vRes.focusedIdx, 50, '50 ArrowDown steps must reach channel index 50');
+
+      assert.strictEqual(pageErrors.length, 0, 'Turbo/virtual suite pageerrors: ' + pageErrors.join('; '));
+      await page.close();
+      pass('webos-perf-turbo-virtual-list', '⚡ ביצועים tab, 4 presets, telemetry & 500-ch virtual list (' + vRes.initialDomCount + ' DOM rows, ' + vRes.avgStepMs.toFixed(2) + 'ms/step) verified');
+    }
   } finally {
     server.close();
   }
