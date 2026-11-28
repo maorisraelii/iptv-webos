@@ -1342,7 +1342,7 @@ class VideoPlayer {
       if (window.__IPTV_IS_WEBOS === true) return true;
       if (typeof document !== 'undefined' && document.documentElement && document.documentElement.classList) {
         const cls = document.documentElement.classList;
-        if (cls.contains('webos-device') || cls.contains('webos-turbo')) return true;
+        if (cls.contains('webos-device')) return true;
       }
       if (window.webOS || window.webOSSystem || window.PalmSystem) return true;
       const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
@@ -2689,7 +2689,8 @@ class VideoPlayer {
           const isCatchup = Boolean(this.currentProgramme) || targetUrl.indexOf('utc=') !== -1;
           const useNativeStarfish = this._shouldUseNativeStarfishHls(isHls, isCatchup);
           const hasHlsLib = typeof window !== 'undefined' && Boolean(window.Hls && window.Hls.isSupported());
-          if (isHls && hasHlsLib && !this.usedNativeFallback && !useNativeStarfish) {
+          if (isHls && hasHlsLib && (!this.usedNativeFallback || this._nativeStarfishActive)) {
+            this.usedNativeFallback = true;
             this.cleanUp();
             this._isAlreadyClean = false;
             this.playHls(targetUrl, false);
