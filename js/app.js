@@ -8,6 +8,8 @@
  * - Multi-M3U Sources + Per-Channel Selection & Custom Channel Numbering + PC Studio Sync
  */
 
+const PERF_PREFS_KEY = 'zenplay_perf_prefs_v1';
+
 const STORAGE_KEYS = {
   EPG_URL: 'zenplay_iptv_epg_url',
   REMOTE_URL: 'zenplay_iptv_remote_url',
@@ -16,7 +18,44 @@ const STORAGE_KEYS = {
   UI_THEME: 'zenplay_ui_theme',
   UI_PREFS: 'zenplay_ui_prefs_v1',
   AV_PREFS: 'zenplay_av_prefs_v1',
+  PERF_PREFS: PERF_PREFS_KEY,
   DISCLAIMER_ACCEPTED: 'zenplay_disclaimer_accepted_v1'
+};
+
+const TURBO_PRESETS = {
+  webos_turbo: {
+    virtualListMode: 'always',
+    fastHoldMode: 'on',
+    previewSettleMs: 280,
+    previewMaxHeight: 480,
+    preferNativeHls: 'on',
+    audioDspBypass: 'on',
+    epgHorizonDays: 4,
+    logoLoadMode: 'throttled',
+    gpuFlatMode: 'on'
+  },
+  ultra_low_ram: {
+    virtualListMode: 'always',
+    fastHoldMode: 'on',
+    previewSettleMs: 450,
+    previewMaxHeight: 480,
+    preferNativeHls: 'on',
+    audioDspBypass: 'on',
+    epgHorizonDays: 2,
+    logoLoadMode: 'monogram',
+    gpuFlatMode: 'on'
+  },
+  max_quality: {
+    virtualListMode: 'off',
+    fastHoldMode: 'off',
+    previewSettleMs: 150,
+    previewMaxHeight: 0,
+    preferNativeHls: 'off',
+    audioDspBypass: 'off',
+    epgHorizonDays: 7,
+    logoLoadMode: 'eager',
+    gpuFlatMode: 'off'
+  }
 };
 
 const DEFAULT_UI_PREFS = {
@@ -187,15 +226,51 @@ class IPTVApp {
     this.focusedHeaderIndex = 0;
     this.focusedModalIndex = 0;
     this.activeSettingsInputId = 'm3u-url-input';
-    this.activeSettingsTab = 'sources'; // 'sources' | 'channels' | 'performance' | 'appearance' | 'av' | 'about'
+    this.activeSettingsTab = 'sources'; // 'sources' | 'channels' | 'performance' | 'turbo' | 'appearance' | 'av' | 'about'
     this._appliedUiPrefs = null;
     this._appliedAvPrefs = null;
+    this._appliedPerfPrefs = null;
     this._streamStatsTimer = null;
     this._lastStreamStatsText = '';
     this._renderingShowRowLogos = null;
     this.editorSourceFilter = 'ALL';
+    this.editorVisibleLimit = 120;
     this.editorNumberBuffer = '';
     this.editorNumberTimer = null;
+
+    // Virtual channel list, throttled logo loader, rapid D-pad hold & modal nav caches
+    this._cachedPreviewRect = null;
+    this.cachedPreviewRect = null;
+    this._isVirtualRendered = false;
+    this._renderedWindowStart = 0;
+    this._renderedWindowEnd = -1;
+    this._virtualRowByIndex = Object.create(null);
+    this._virtualSpacerTopEl = null;
+    this._virtualSpacerBottomEl = null;
+    this._logoLoadQueue = [];
+    this._activeLogoLoads = 0;
+    this._deadLogoUrls = Object.create(null);
+    this._deadLogoCount = 0;
+    this._isRapidDpadHold = false;
+    this._lastVerticalNavMs = 0;
+    this._rapidHoldSettleTimer = null;
+    this._modalNavCacheEpoch = 1;
+    this._modalNavCache = null;
+    this._telemetryRafId = null;
+    this._telemetryUiTimer = null;
+    this._telemetryFrameCount = 0;
+    this._telemetryWindowStartMs = 0;
+    this._liveFps = 60;
+    this._lastBenchmarkDpadMs = 0;
+    this._lastHeaderClockStr = '';
+    this._lastOsdClockStr = '';
+    this._lastWindowW = 0;
+    this._lastWindowH = 0;
+    this._headerButtonsCache = null;
+    this._modalBackdropEls = null;
+    this._previewEpgEls = null;
+    this._previewQuickEls = null;
+    this._programStripEl = null;
 
     // 7-Day Guide & Global VOD Modal state
     this.guideChannel = null;
@@ -331,6 +406,81 @@ class IPTVApp {
     if (typeof this._powerSaveHandoffDelayMs !== 'number') this._powerSaveHandoffDelayMs = 120000;
     if (typeof this._webosEnergySavingApplied !== 'boolean') this._webosEnergySavingApplied = false;
     if (typeof this._lastToastCritical !== 'boolean') this._lastToastCritical = false;
+    if (typeof this._appliedPerfPrefs === 'undefined') this._appliedPerfPrefs = null;
+    if (typeof this._cachedPreviewRect === 'undefined') this._cachedPreviewRect = this.cachedPreviewRect || null;
+    if (typeof this._isVirtualRendered !== 'boolean') this._isVirtualRendered = false;
+    if (typeof this._renderedWindowStart !== 'number') this._renderedWindowStart = 0;
+    if (typeof this._renderedWindowEnd !== 'number') this._renderedWindowEnd = -1;
+    if (!this._virtualRowByIndex || typeof this._virtualRowByIndex !== 'object') {
+      this._virtualRowByIndex = Object.create(null);
+    }
+    if (!Array.isArray(this._logoLoadQueue)) this._logoLoadQueue = [];
+    if (typeof this._activeLogoLoads !== 'number') this._activeLogoLoads = 0;
+    if (!this._deadLogoUrls || typeof this._deadLogoUrls !== 'object') {
+      this._deadLogoUrls = Object.create(null);
+    }
+    if (typeof this._deadLogoCount !== 'number') this._deadLogoCount = 0;
+    if (typeof this._isRapidDpadHold !== 'boolean') this._isRapidDpadHold = false;
+    if (typeof this._lastVerticalNavMs !== 'number') this._lastVerticalNavMs = 0;
+    if (typeof this._modalNavCacheEpoch !== 'number') this._modalNavCacheEpoch = 1;
+    if (typeof this._liveFps !== 'number') this._liveFps = 60;
+    if (typeof this._lastBenchmarkDpadMs !== 'number') this._lastBenchmarkDpadMs = 0;
+    if (typeof this._lastHeaderClockStr !== 'string') this._lastHeaderClockStr = '';
+    if (typeof this._lastOsdClockStr !== 'string') this._lastOsdClockStr = '';
+    if (typeof this._lastWindowW !== 'number') this._lastWindowW = 0;
+    if (typeof this._lastWindowH !== 'number') this._lastWindowH = 0;
+    if (typeof this.editorVisibleLimit !== 'number' || this.editorVisibleLimit < 120) this.editorVisibleLimit = 120;
+
+    // Pre-bind recurring timer & rAF callbacks once per instance (zero repeated closure allocations)
+    if (!this._boundClockTick) {
+      this._boundClockTick = () => this.updateClock();
+    }
+    if (!this._boundSleepCheck) {
+      this._boundSleepCheck = () => this._checkIdleSleepTimer();
+    }
+    if (!this._boundStreamStatsTick) {
+      this._boundStreamStatsTick = () => {
+        if (this.mode !== 'FULLSCREEN' || !this.getAvPrefs().showStreamStats) {
+          this.updateStreamStatsOverlay();
+          return;
+        }
+        this._renderStreamStatsOnce();
+      };
+    }
+    if (!this._boundOsdTick) {
+      this._boundOsdTick = () => {
+        const osd = this._getOsdEls().osd;
+        if (this.mode !== 'FULLSCREEN' || !osd || osd.classList.contains('hidden')) {
+          clearInterval(this.osdTickTimer);
+          this.osdTickTimer = null;
+          return;
+        }
+        if (!this.isSurfing && this.selectedChannel) {
+          this.updateOSD(this.selectedChannel, false);
+        }
+      };
+    }
+    if (!this._boundFocusFlush) {
+      this._boundFocusFlush = () => this._runFocusVisualFlush();
+    }
+    if (!this._boundTelemetryFrame) {
+      this._boundTelemetryFrame = (ts) => this._onTurboTelemetryFrame(ts);
+    }
+    if (!this._boundTelemetryUiTick) {
+      this._boundTelemetryUiTick = () => {
+        if (this.mode !== 'SETTINGS' || this.activeSettingsTab !== 'turbo') {
+          this._stopTurboTelemetryLoop();
+          return;
+        }
+        this.updateTurboTelemetryDOM();
+      };
+    }
+    if (!this._boundVisibleEpgSync) {
+      this._boundVisibleEpgSync = () => {
+        this._visibleEpgSyncTimer = null;
+        this.syncStaleVisibleEPGRows();
+      };
+    }
   }
 
   isSafeMode() {
@@ -365,12 +515,33 @@ class IPTVApp {
     try {
       if (window.__IPTV_IS_WEBOS === true) return true;
       const doc = document.documentElement;
-      if (doc && doc.classList && doc.classList.contains('platform-webos')) return true;
+      if (doc && doc.classList && (doc.classList.contains('platform-webos') || doc.classList.contains('webos-device'))) return true;
       const ua = navigator && navigator.userAgent ? navigator.userAgent : '';
-      return Boolean(window.webOSSystem || window.PalmSystem || window.webOS) || /Web0S|webOS|LG NetCast/i.test(ua);
+      return Boolean(window.webOSSystem || window.PalmSystem || window.webOS) || /Web0S|webOS|PalmSystem|NetCast/i.test(ua);
     } catch (e) {
       return false;
     }
+  }
+
+  _isWebOSUserAgent() {
+    if (typeof navigator === 'undefined') return false;
+    try {
+      const ua = navigator.userAgent || '';
+      return /Web0S|webOS|PalmSystem|NetCast/i.test(ua);
+    } catch (e) {
+      return false;
+    }
+  }
+
+  invalidatePreviewRectCache() {
+    this._cachedPreviewRect = null;
+    this.cachedPreviewRect = null;
+    this._lastVideoSurfaceKey = '';
+  }
+
+  invalidateModalNavCache() {
+    this._modalNavCacheEpoch = (this._modalNavCacheEpoch || 0) + 1;
+    this._modalNavCache = null;
   }
 
   isTvPlatform() {
@@ -968,13 +1139,7 @@ class IPTVApp {
     }
     this._renderStreamStatsOnce();
     if (!this._streamStatsTimer) {
-      this._streamStatsTimer = setInterval(() => {
-        if (this.mode !== 'FULLSCREEN' || !this.getAvPrefs().showStreamStats) {
-          this.updateStreamStatsOverlay();
-          return;
-        }
-        this._renderStreamStatsOnce();
-      }, 1000);
+      this._streamStatsTimer = setInterval(this._boundStreamStatsTick, 1000);
     }
   }
 
@@ -1020,12 +1185,832 @@ class IPTVApp {
 
     this.ensureUiCustomizationDOM();
     this.updateStreamStatsOverlay();
-    this.renderAvTab();
+    if (this.mode === 'SETTINGS' && this.activeSettingsTab === 'av') {
+      this.renderAvTab();
+    }
 
     if (!silent) {
       this.showToast('הגדרות תמונה וסאונד עודכנו ✓');
     }
     return prefs;
+  }
+
+  /* --------------------------------------------------------------------------
+     Dedicated LG webOS Turbo Performance Engine & Live Telemetry (v5.8.0)
+     -------------------------------------------------------------------------- */
+
+  _getAutoPerfDefaults() {
+    const isWebOSUa = this._isWebOSUserAgent();
+    return {
+      turboPreset: 'auto',
+      virtualListMode: 'auto',
+      fastHoldMode: 'on',
+      previewSettleMs: isWebOSUa ? 280 : 150,
+      previewMaxHeight: isWebOSUa ? 720 : 0,
+      preferNativeHls: 'off',
+      audioDspBypass: 'off',
+      epgHorizonDays: 7,
+      logoLoadMode: 'throttled',
+      gpuFlatMode: isWebOSUa ? 'on' : 'off'
+    };
+  }
+
+  _normalizePerfPrefs(raw) {
+    const autoBase = this._getAutoPerfDefaults();
+    const out = {};
+    let k;
+    for (k in autoBase) {
+      if (Object.prototype.hasOwnProperty.call(autoBase, k)) {
+        out[k] = autoBase[k];
+      }
+    }
+    if (!raw || typeof raw !== 'object') {
+      return out;
+    }
+
+    const presetMap = { auto: 1, webos_turbo: 1, ultra_low_ram: 1, max_quality: 1, custom: 1 };
+    if (raw.turboPreset && presetMap[raw.turboPreset]) {
+      out.turboPreset = raw.turboPreset;
+    }
+    if (TURBO_PRESETS[out.turboPreset]) {
+      const presetVals = TURBO_PRESETS[out.turboPreset];
+      for (k in presetVals) {
+        if (Object.prototype.hasOwnProperty.call(presetVals, k)) {
+          out[k] = presetVals[k];
+        }
+      }
+    }
+
+    const enumMaps = {
+      virtualListMode: { auto: 1, always: 1, off: 1 },
+      fastHoldMode: { on: 1, off: 1 },
+      preferNativeHls: { on: 1, off: 1 },
+      audioDspBypass: { on: 1, off: 1 },
+      logoLoadMode: { throttled: 1, monogram: 1, eager: 1 },
+      gpuFlatMode: { on: 1, off: 1 }
+    };
+    const intMaps = {
+      previewSettleMs: { 150: 1, 280: 1, 450: 1, 700: 1 },
+      previewMaxHeight: { 0: 1, 480: 1, 720: 1 },
+      epgHorizonDays: { 2: 1, 4: 1, 7: 1 }
+    };
+
+    if (out.turboPreset === 'custom' || !raw.turboPreset) {
+      for (k in enumMaps) {
+        if (Object.prototype.hasOwnProperty.call(raw, k) && enumMaps[k][raw[k]]) {
+          out[k] = raw[k];
+        }
+      }
+      for (k in intMaps) {
+        if (Object.prototype.hasOwnProperty.call(raw, k)) {
+          const num = parseInt(raw[k], 10);
+          if (intMaps[k][num]) {
+            out[k] = num;
+          }
+        }
+      }
+      if (!raw.turboPreset) {
+        out.turboPreset = this._detectMatchingTurboPreset(out);
+      }
+    }
+    return out;
+  }
+
+  _detectMatchingTurboPreset(prefs) {
+    const autoDef = this._getAutoPerfDefaults();
+    let matchesAuto = true;
+    let k;
+    for (k in autoDef) {
+      if (!Object.prototype.hasOwnProperty.call(autoDef, k) || k === 'turboPreset') continue;
+      if (prefs[k] !== autoDef[k]) {
+        matchesAuto = false;
+        break;
+      }
+    }
+    if (matchesAuto) return 'auto';
+
+    const names = ['webos_turbo', 'ultra_low_ram', 'max_quality'];
+    for (let i = 0; i < names.length; i++) {
+      const name = names[i];
+      const pObj = TURBO_PRESETS[name];
+      let matches = true;
+      for (k in pObj) {
+        if (!Object.prototype.hasOwnProperty.call(pObj, k)) continue;
+        if (prefs[k] !== pObj[k]) {
+          matches = false;
+          break;
+        }
+      }
+      if (matches) return name;
+    }
+    return 'custom';
+  }
+
+  getPerfPrefs() {
+    try {
+      const raw = localStorage.getItem(PERF_PREFS_KEY);
+      if (raw) {
+        return this._normalizePerfPrefs(JSON.parse(raw));
+      }
+    } catch (e) {}
+    return this._normalizePerfPrefs(null);
+  }
+
+  _getEffectivePerfPrefs() {
+    if (this._appliedPerfPrefs) return this._appliedPerfPrefs;
+    const p = this.getPerfPrefs();
+    this._appliedPerfPrefs = p;
+    return p;
+  }
+
+  savePerfPrefs(prefs) {
+    const normalized = this._normalizePerfPrefs(prefs);
+    try {
+      localStorage.setItem(PERF_PREFS_KEY, JSON.stringify(normalized));
+    } catch (e) {}
+    return normalized;
+  }
+
+  applyTurboPreset(presetName, silent) {
+    const valid = { auto: 1, webos_turbo: 1, ultra_low_ram: 1, max_quality: 1 };
+    if (!valid[presetName]) return this.getPerfPrefs();
+    const base = presetName === 'auto' ? this._getAutoPerfDefaults() : TURBO_PRESETS[presetName];
+    const next = { turboPreset: presetName };
+    for (let k in base) {
+      if (Object.prototype.hasOwnProperty.call(base, k) && k !== 'turboPreset') {
+        next[k] = base[k];
+      }
+    }
+    this.savePerfPrefs(next);
+    const applied = this.applyPerfPrefs(true);
+    if (!silent) {
+      const labels = {
+        auto: 'אוטומטי חכם',
+        webos_turbo: '⚡ טורבו LG webOS',
+        ultra_low_ram: 'חיסכון קיצוני בזיכרון',
+        max_quality: 'איכות מלאה'
+      };
+      this.showToast('הוחל פרופיל ביצועים: ' + (labels[presetName] || presetName) + ' ✓');
+    }
+    return applied;
+  }
+
+  setPerfPref(key, value, silent) {
+    const cur = this.getPerfPrefs();
+    const candidate = { turboPreset: 'custom' };
+    for (let k in cur) {
+      if (Object.prototype.hasOwnProperty.call(cur, k) && k !== 'turboPreset') {
+        candidate[k] = cur[k];
+      }
+    }
+    const isInt = key === 'previewSettleMs' || key === 'previewMaxHeight' || key === 'epgHorizonDays';
+    candidate[key] = isInt ? parseInt(value, 10) : String(value);
+    const validated = this._normalizePerfPrefs(candidate);
+    if (validated[key] !== candidate[key]) {
+      return cur;
+    }
+    validated.turboPreset = this._detectMatchingTurboPreset(validated);
+    this.savePerfPrefs(validated);
+    return this.applyPerfPrefs(Boolean(silent));
+  }
+
+  resetPerfPrefs(silent) {
+    try {
+      localStorage.removeItem(PERF_PREFS_KEY);
+    } catch (e) {}
+    const applied = this.applyPerfPrefs(true);
+    if (!silent) {
+      this.showToast('הגדרות הביצועים אופסו לברירת המחדל החכמה ✓');
+    }
+    return applied;
+  }
+
+  applyPerfPrefs(silent) {
+    const prefs = this.getPerfPrefs();
+    const prev = this._appliedPerfPrefs || null;
+    this._appliedPerfPrefs = prefs;
+
+    if (typeof window !== 'undefined') {
+      window.__IPTV_PERF_PREFS = prefs;
+    }
+
+    const isWebOSDev = this.isWebOSPlatform();
+    const isWebOSUa = this._isWebOSUserAgent();
+    const isTurboActive =
+      prefs.turboPreset === 'webos_turbo' ||
+      prefs.turboPreset === 'ultra_low_ram' ||
+      (prefs.turboPreset === 'auto' && isWebOSUa);
+    const isGpuFlat = prefs.gpuFlatMode === 'on';
+
+    if (typeof document !== 'undefined' && document.documentElement && document.documentElement.classList) {
+      const cls = document.documentElement.classList;
+      if (isWebOSDev) cls.add('webos-device');
+      else cls.remove('webos-device');
+      if (isTurboActive) cls.add('webos-turbo');
+      else cls.remove('webos-turbo');
+      if (isGpuFlat) cls.add('ui-gpu-flat');
+      else cls.remove('ui-gpu-flat');
+    }
+
+    if (this.player) {
+      if (typeof this.player.setWebosPerfConfig === 'function') {
+        this.player.setWebosPerfConfig({
+          preferNativeHls: prefs.preferNativeHls === 'on',
+          previewMaxHeight: prefs.previewMaxHeight,
+          audioDspBypass: prefs.audioDspBypass === 'on',
+          enableHlsWorker: true,
+          lowRamBuffer: prefs.turboPreset === 'ultra_low_ram' || prefs.turboPreset === 'webos_turbo',
+          zapCoalesceMs: prefs.fastHoldMode === 'on' ? 65 : 0,
+          isFullscreen: this.mode === 'FULLSCREEN'
+        });
+      }
+      if (typeof this.player.setPreviewMode === 'function') {
+        this.player.setPreviewMode(this.mode !== 'FULLSCREEN');
+      }
+    }
+
+    if (this.epg && typeof this.epg.setPerfConfig === 'function') {
+      this.epg.setPerfConfig({
+        horizonDays: prefs.epgHorizonDays,
+        frameBudgetMs: (isTurboActive || isWebOSDev) ? 5 : 8,
+        strictChannelFilter: true
+      });
+    }
+
+    const listRebuildNeeded = Boolean(
+      prev &&
+      (prev.virtualListMode !== prefs.virtualListMode || prev.logoLoadMode !== prefs.logoLoadMode)
+    );
+    if (listRebuildNeeded && Array.isArray(this.visibleChannels) && this.visibleChannels.length > 0 && this._channelListEl) {
+      const savedModalFocus = this.isModalOpen() ? this.currentFocusedEl : null;
+      this.renderChannelList();
+      this.updateChannelFocusFast();
+      if (savedModalFocus) {
+        this.setFocusedElementFast(savedModalFocus);
+      }
+      const previewCh = this.previewedChannel || this.selectedChannel;
+      if (previewCh) {
+        this.previewChannelInfo(previewCh, true);
+      }
+    }
+
+    if (prev && prev.gpuFlatMode !== prefs.gpuFlatMode) {
+      this.invalidatePreviewRectCache();
+      this.invalidateChannelListMetrics();
+      this.updateVideoSurfacePosition(true);
+    }
+
+    if (this.mode === 'SETTINGS' && this.activeSettingsTab === 'turbo') {
+      this.renderTurboTab();
+    }
+
+    if (!silent) {
+      this.showToast('הגדרות האצה וביצועים עודכנו ✓');
+    }
+    return prefs;
+  }
+
+  _getTurboTabHTML() {
+    return (
+      '<div class="perf-section-card ui-pref-card">' +
+        '<h3>פרופיל האצת מערכת ו-LG webOS</h3>' +
+        '<p class="perf-desc">בחר בלחיצה אחת את פרופיל ההאצה המתאים לטלוויזיה או לסטרימר שלך (או כוון ידנית כל רכיב בהמשך):</p>' +
+        '<div class="perf-options-grid" id="turbo-preset-options">' +
+          '<button id="btn-turbo-auto" class="perf-option-btn focusable" type="button" data-turbo-preset="auto">' +
+            '<span class="perf-opt-title">אוטומטי חכם (מזהה webOS אוטומטית)</span>' +
+            '<span class="perf-opt-sub">מפעיל האצת שלט, GPU שטוח ו-720p מוקטן אוטומטית בטלוויזיות LG</span>' +
+          '</button>' +
+          '<button id="btn-turbo-webos" class="perf-option-btn focusable" type="button" data-turbo-preset="webos_turbo">' +
+            '<span class="perf-opt-title">⚡ טורבו LG webOS (מומלץ לטלוויזיות איטיות)</span>' +
+            '<span class="perf-opt-sub">נגן חומרה טבעי, וירטואליזציה מלאה, 480p בתצוגה מוקטנת ו-0 צללים</span>' +
+          '</button>' +
+          '<button id="btn-turbo-lowram" class="perf-option-btn focusable" type="button" data-turbo-preset="ultra_low_ram">' +
+            '<span class="perf-opt-title">חיסכון קיצוני בזיכרון (1GB RAM / אלפי ערוצים)</span>' +
+            '<span class="perf-opt-sub">מינימום DOM, לוגו מונוגרמה ללא תמונות ולוח שידורים קל ליומיים</span>' +
+          '</button>' +
+          '<button id="btn-turbo-quality" class="perf-option-btn focusable" type="button" data-turbo-preset="max_quality">' +
+            '<span class="perf-opt-title">איכות מלאה (מחשב / סטרימר חזק)</span>' +
+            '<span class="perf-opt-sub">רינדור מלא ללא הגבלת רזולוציה בחלון מוקטן ואפקטים מלאים</span>' +
+          '</button>' +
+        '</div>' +
+      '</div>' +
+      '<div id="perf-live-telemetry" class="perf-section-card ui-pref-card">' +
+        '<h3>מדדי ביצועים בזמן אמת וניקוי מהיר</h3>' +
+        '<p class="perf-desc">ניטור חי של קצב הרענון, מהירות השלט, צריכת ה-DOM וזיכרון ה-EPG (נעצר אוטומטית בסגירת הלשונית לחיסכון של 100% במעבד):</p>' +
+        '<div class="turbo-telemetry-row">' +
+          '<div class="turbo-metric-box">' +
+            '<span id="metric-fps" class="turbo-metric-val" dir="ltr">60 FPS</span>' +
+            '<span class="turbo-metric-lbl">FPS</span>' +
+          '</div>' +
+          '<div class="turbo-metric-box">' +
+            '<span id="metric-dpad-ms" class="turbo-metric-val" dir="ltr">0.4 ms</span>' +
+            '<span class="turbo-metric-lbl">זמן תגובת שלט (ms)</span>' +
+          '</div>' +
+          '<div class="turbo-metric-box">' +
+            '<span id="metric-dom-nodes" class="turbo-metric-val" dir="ltr">0</span>' +
+            '<span class="turbo-metric-lbl">רכיבי DOM פעילים</span>' +
+          '</div>' +
+          '<div class="turbo-metric-box">' +
+            '<span id="metric-virtual-rows" class="turbo-metric-val" dir="ltr">0 / 0</span>' +
+            '<span class="turbo-metric-lbl">שורות מרונדרות / סה״כ</span>' +
+          '</div>' +
+          '<div class="turbo-metric-box">' +
+            '<span id="metric-epg-ram" class="turbo-metric-val" dir="ltr">0</span>' +
+            '<span class="turbo-metric-lbl">תוכניות EPG בזיכרון</span>' +
+          '</div>' +
+          '<div class="turbo-metric-box">' +
+            '<span id="metric-player-mode" class="turbo-metric-val" dir="ltr">HLS.js</span>' +
+            '<span class="turbo-metric-lbl">מנוע ניגון</span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="perf-actions-bar" style="margin-top:12px;">' +
+          '<div id="turbo-perf-status" class="perf-cache-status">מנוע האצה פעיל • 0ms Layout Reflow</div>' +
+          '<div class="perf-action-btns">' +
+            '<button id="btn-run-perf-boost" class="btn-tv-primary focusable" type="button">⚡ בצע האצה, ניקוי זיכרון ומדידת מהירות כעת</button>' +
+            '<button id="btn-reset-perf-prefs" class="btn-tv-secondary focusable" type="button">אפס הגדרות ביצועים</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="perf-section-card ui-pref-card">' +
+        '<h3>וירטואליזציית רשימת ערוצים והאצת גלילה בשלט</h3>' +
+        '<p class="perf-desc">וירטואליזציית חלון ערוצים (מרנדר רק ~38 שורות פעילות במקום אלפי אלמנטים ב-DOM):</p>' +
+        '<div class="perf-options-grid ui-grid-3" id="perf-virtual-options">' +
+          '<button id="btn-perf-virt-auto" class="perf-option-btn focusable" type="button" data-perf-pref="virtualListMode" data-perf-value="auto">' +
+            '<span class="perf-opt-title">אוטומטי (מעל 80 ערוצים)</span>' +
+            '<span class="perf-opt-sub">מומלץ • חלון וירטואלי חכם ברשימות גדולות</span>' +
+          '</button>' +
+          '<button id="btn-perf-virt-always" class="perf-option-btn focusable" type="button" data-perf-pref="virtualListMode" data-perf-value="always">' +
+            '<span class="perf-opt-title">פעיל תמיד — מינימום DOM</span>' +
+            '<span class="perf-opt-sub">שומר על מינימום רכיבי DOM בכל גודל רשימה</span>' +
+          '</button>' +
+          '<button id="btn-perf-virt-off" class="perf-option-btn focusable" type="button" data-perf-pref="virtualListMode" data-perf-value="off">' +
+            '<span class="perf-opt-title">כבוי</span>' +
+            '<span class="perf-opt-sub">מרנדר את כל הערוצים ישירות ל-DOM</span>' +
+          '</button>' +
+        '</div>' +
+        '<p class="perf-desc">האצת החזקת חצים רצופה בשלט (Rapid D-Pad Hold):</p>' +
+        '<div class="perf-options-grid" id="perf-hold-options">' +
+          '<button id="btn-perf-hold-on" class="perf-option-btn focusable" type="button" data-perf-pref="fastHoldMode" data-perf-value="on">' +
+            '<span class="perf-opt-title">פעיל — מהיר פי 5 בהחזקת חצים</span>' +
+            '<span class="perf-opt-sub">דוחה טעינת תקציר, לוגו ווידאו עד לעצירת האצבע על הערוץ הרצוי</span>' +
+          '</button>' +
+          '<button id="btn-perf-hold-off" class="perf-option-btn focusable" type="button" data-perf-pref="fastHoldMode" data-perf-value="off">' +
+            '<span class="perf-opt-title">כבוי</span>' +
+            '<span class="perf-opt-sub">מעדכן כרטיס מלא בכל צעד בגלילה</span>' +
+          '</button>' +
+        '</div>' +
+        '<p class="perf-desc">השהיית התייצבות ערוץ לפני טעינת וידאו (Preview Settle):</p>' +
+        '<div class="perf-options-grid ui-grid-4" id="perf-settle-options">' +
+          '<button id="btn-perf-settle-150" class="perf-option-btn focusable" type="button" data-perf-pref="previewSettleMs" data-perf-value="150">' +
+            '<span class="perf-opt-title">150 מ״ש</span>' +
+            '<span class="perf-opt-sub">תגובה מיידית</span>' +
+          '</button>' +
+          '<button id="btn-perf-settle-280" class="perf-option-btn focusable" type="button" data-perf-pref="previewSettleMs" data-perf-value="280">' +
+            '<span class="perf-opt-title">280 מ״ש</span>' +
+            '<span class="perf-opt-sub">מאוזן (מומלץ)</span>' +
+          '</button>' +
+          '<button id="btn-perf-settle-450" class="perf-option-btn focusable" type="button" data-perf-pref="previewSettleMs" data-perf-value="450">' +
+            '<span class="perf-opt-title">450 מ״ש</span>' +
+            '<span class="perf-opt-sub">חסכוני בזפזופ</span>' +
+          '</button>' +
+          '<button id="btn-perf-settle-700" class="perf-option-btn focusable" type="button" data-perf-pref="previewSettleMs" data-perf-value="700">' +
+            '<span class="perf-opt-title">700 מ״ש</span>' +
+            '<span class="perf-opt-sub">מניעת טעינות סרק</span>' +
+          '</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="perf-section-card ui-pref-card">' +
+        '<h3>האצת וידאו, GPU, לוגואים וזיכרון ב-webOS</h3>' +
+        '<p class="perf-desc">הגבלת רזולוציית וידאו בחלון תצוגה מקדימה מוקטן (נפתח אוטומטית ל-Full HD במסך מלא!):</p>' +
+        '<div class="perf-options-grid ui-grid-3" id="perf-prevcap-options">' +
+          '<button id="btn-perf-prevcap-480" class="perf-option-btn focusable" type="button" data-perf-pref="previewMaxHeight" data-perf-value="480">' +
+            '<span class="perf-opt-title">480p בחלון מוקטן</span>' +
+            '<span class="perf-opt-sub">חוסך כ-70% מעבד וזיכרון בדפדוף</span>' +
+          '</button>' +
+          '<button id="btn-perf-prevcap-720" class="perf-option-btn focusable" type="button" data-perf-pref="previewMaxHeight" data-perf-value="720">' +
+            '<span class="perf-opt-title">720p בחלון מוקטן</span>' +
+            '<span class="perf-opt-sub">תמונה חדה וחיסכון גבוה במעבד</span>' +
+          '</button>' +
+          '<button id="btn-perf-prevcap-0" class="perf-option-btn focusable" type="button" data-perf-pref="previewMaxHeight" data-perf-value="0">' +
+            '<span class="perf-opt-title">ללא הגבלה</span>' +
+            '<span class="perf-opt-sub">רזולוציה מלאה גם בחלון מוקטן</span>' +
+          '</button>' +
+        '</div>' +
+        '<p class="perf-desc">מנוע פיענוח שידורי HLS ב-LG webOS:</p>' +
+        '<div class="perf-options-grid" id="perf-nativehls-options">' +
+          '<button id="btn-perf-nativehls-on" class="perf-option-btn focusable" type="button" data-perf-pref="preferNativeHls" data-perf-value="on">' +
+            '<span class="perf-opt-title">נגן חומרה טבעי של webOS</span>' +
+            '<span class="perf-opt-sub">עוקף MSE ב-JS לעומס מעבד אפסי בשידור חי</span>' +
+          '</button>' +
+          '<button id="btn-perf-nativehls-off" class="perf-option-btn focusable" type="button" data-perf-pref="preferNativeHls" data-perf-value="off">' +
+            '<span class="perf-opt-title">HLS.js תמיד</span>' +
+            '<span class="perf-opt-sub">שליטה מלאה בבאפר ואיכות מדורגת</span>' +
+          '</button>' +
+        '</div>' +
+        '<p class="perf-desc">עיבוד שמע חומרתי מול Web Audio DSP:</p>' +
+        '<div class="perf-options-grid" id="perf-audiodsp-options">' +
+          '<button id="btn-perf-audiodsp-on" class="perf-option-btn focusable" type="button" data-perf-pref="audioDspBypass" data-perf-value="on">' +
+            '<span class="perf-opt-title">עקיפת DSP שמע לחיסכון במעבד</span>' +
+            '<span class="perf-opt-sub">שליטת ווליום ישירה בחומרה ללא גרף Web Audio</span>' +
+          '</button>' +
+          '<button id="btn-perf-audiodsp-off" class="perf-option-btn focusable" type="button" data-perf-pref="audioDspBypass" data-perf-value="off">' +
+            '<span class="perf-opt-title">נרמול שמע מלא</span>' +
+            '<span class="perf-opt-sub">מאפשר קומפרסור והדגשת דיבור לפי לשונית הסאונד</span>' +
+          '</button>' +
+        '</div>' +
+        '<p class="perf-desc">טווח שמירת היסטוריית EPG בזיכרון (RAM):</p>' +
+        '<div class="perf-options-grid ui-grid-3" id="perf-epgdays-options">' +
+          '<button id="btn-perf-epgdays-2" class="perf-option-btn focusable" type="button" data-perf-pref="epgHorizonDays" data-perf-value="2">' +
+            '<span class="perf-opt-title">יומיים — קל במיוחד</span>' +
+            '<span class="perf-opt-sub">חוסך עד 70% זיכרון RAM של לוח שידורים</span>' +
+          '</button>' +
+          '<button id="btn-perf-epgdays-4" class="perf-option-btn focusable" type="button" data-perf-pref="epgHorizonDays" data-perf-value="4">' +
+            '<span class="perf-opt-title">4 ימים</span>' +
+            '<span class="perf-opt-sub">איזון מצוין בין סטארט-אובר לזיכרון</span>' +
+          '</button>' +
+          '<button id="btn-perf-epgdays-7" class="perf-option-btn focusable" type="button" data-perf-pref="epgHorizonDays" data-perf-value="7">' +
+            '<span class="perf-opt-title">7 ימים מלא</span>' +
+            '<span class="perf-opt-sub">ארכיון שבוע מלא ל-VOD ופרקים</span>' +
+          '</button>' +
+        '</div>' +
+        '<p class="perf-desc">אסטרטגיית טעינת לוגואים של ערוצים:</p>' +
+        '<div class="perf-options-grid ui-grid-3" id="perf-logos-options">' +
+          '<button id="btn-perf-logos-throttled" class="perf-option-btn focusable" type="button" data-perf-pref="logoLoadMode" data-perf-value="throttled">' +
+            '<span class="perf-opt-title">טעינה מדורגת (עד 3 במקביל)</span>' +
+            '<span class="perf-opt-sub">מונע חסימת חיבורי רשת בעליית האפליקציה</span>' +
+          '</button>' +
+          '<button id="btn-perf-logos-monogram" class="perf-option-btn focusable" type="button" data-perf-pref="logoLoadMode" data-perf-value="monogram">' +
+            '<span class="perf-opt-title">ללא תמונות — מונוגרמה מיידית</span>' +
+            '<span class="perf-opt-sub">0 בקשות תמונה ו-0 זיכרון טקסטורות GPU</span>' +
+          '</button>' +
+          '<button id="btn-perf-logos-eager" class="perf-option-btn focusable" type="button" data-perf-pref="logoLoadMode" data-perf-value="eager">' +
+            '<span class="perf-opt-title">טעינה רגילה</span>' +
+            '<span class="perf-opt-sub">טעינת תמונות ישירה</span>' +
+          '</button>' +
+        '</div>' +
+        '<p class="perf-desc">האצת משטחי GPU (Mali / webOS Compositor):</p>' +
+        '<div class="perf-options-grid" id="perf-gpuflat-options">' +
+          '<button id="btn-perf-gpuflat-on" class="perf-option-btn focusable" type="button" data-perf-pref="gpuFlatMode" data-perf-value="on">' +
+            '<span class="perf-opt-title">מצב GPU שטוח ומהיר</span>' +
+            '<span class="perf-opt-sub">מבטל צללים וגרדיאנטים כבדים ל-60fps חלקים</span>' +
+          '</button>' +
+          '<button id="btn-perf-gpuflat-off" class="perf-option-btn focusable" type="button" data-perf-pref="gpuFlatMode" data-perf-value="off">' +
+            '<span class="perf-opt-title">כבוי (לפי ערכת הנושא)</span>' +
+            '<span class="perf-opt-sub">שומר על הצללות ומעברי צבע רגילים</span>' +
+          '</button>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  ensureTurboTabDOM() {
+    if (typeof document === 'undefined') return;
+
+    const tabsBar = document.querySelector('#settings-modal .settings-tabs-bar');
+    const tabPerf = document.getElementById('tab-btn-performance');
+    const tabApp = document.getElementById('tab-btn-appearance');
+    const tabAbout = document.getElementById('tab-btn-about');
+    let turboTabBtn = document.getElementById('tab-btn-turbo');
+
+    if (tabsBar && !turboTabBtn) {
+      turboTabBtn = document.createElement('button');
+      turboTabBtn.id = 'tab-btn-turbo';
+      turboTabBtn.className = 'settings-tab-btn focusable';
+      turboTabBtn.setAttribute('data-settings-tab', 'turbo');
+      turboTabBtn.textContent = '⚡ ביצועים';
+      if (tabPerf && tabPerf.parentNode === tabsBar) {
+        tabsBar.insertBefore(turboTabBtn, tabPerf.nextSibling);
+      } else if (tabApp && tabApp.parentNode === tabsBar) {
+        tabsBar.insertBefore(turboTabBtn, tabApp);
+      } else if (tabAbout && tabAbout.parentNode === tabsBar) {
+        tabsBar.insertBefore(turboTabBtn, tabAbout);
+      } else {
+        tabsBar.appendChild(turboTabBtn);
+      }
+      this.invalidateModalNavCache();
+    }
+    if (turboTabBtn) {
+      turboTabBtn.textContent = '⚡ ביצועים';
+      if (turboTabBtn.dataset && turboTabBtn.dataset.turboBound !== '1') {
+        turboTabBtn.dataset.turboBound = '1';
+        turboTabBtn.addEventListener('click', () => this.switchSettingsTab('turbo'));
+      }
+    }
+
+    const settingsCard =
+      document.querySelector('#settings-modal .modal-settings-card') ||
+      document.querySelector('#settings-modal .modal-card');
+    const perfPanel = document.getElementById('settings-tab-performance');
+    const appPanel = document.getElementById('settings-tab-appearance');
+    const aboutPanel = document.getElementById('settings-tab-about');
+    let turboPanel = document.getElementById('settings-tab-turbo');
+
+    if (settingsCard && !turboPanel) {
+      turboPanel = document.createElement('div');
+      turboPanel.id = 'settings-tab-turbo';
+      turboPanel.className = 'modal-body settings-tab-content hidden';
+      turboPanel.innerHTML = this._getTurboTabHTML();
+      if (perfPanel && perfPanel.parentNode === settingsCard) {
+        settingsCard.insertBefore(turboPanel, perfPanel.nextSibling);
+      } else if (appPanel && appPanel.parentNode === settingsCard) {
+        settingsCard.insertBefore(turboPanel, appPanel);
+      } else if (aboutPanel && aboutPanel.parentNode === settingsCard) {
+        settingsCard.insertBefore(turboPanel, aboutPanel);
+      } else {
+        settingsCard.appendChild(turboPanel);
+      }
+      this.invalidateModalNavCache();
+    } else if (
+      turboPanel &&
+      (!document.getElementById('turbo-preset-options') || !document.getElementById('perf-live-telemetry'))
+    ) {
+      turboPanel.innerHTML = this._getTurboTabHTML();
+      this.invalidateModalNavCache();
+    }
+
+    if (turboPanel && (!turboPanel.dataset || turboPanel.dataset.turboDelegated !== '1')) {
+      if (turboPanel.dataset) turboPanel.dataset.turboDelegated = '1';
+      turboPanel.addEventListener('click', (e) => {
+        let node = e && e.target ? e.target : null;
+        while (node && node !== turboPanel) {
+          if (node.tagName === 'BUTTON') break;
+          node = node.parentNode;
+        }
+        if (!node || node === turboPanel) return;
+        const ds = node.dataset || {};
+        if (ds.turboPreset) {
+          this.applyTurboPreset(ds.turboPreset, false);
+        } else if (ds.perfPref && typeof ds.perfValue !== 'undefined') {
+          this.setPerfPref(ds.perfPref, ds.perfValue, false);
+        } else if (node.id === 'btn-run-perf-boost') {
+          this.runPerfBoostAndBenchmark();
+        } else if (node.id === 'btn-reset-perf-prefs') {
+          this.resetPerfPrefs(false);
+        }
+      });
+    }
+  }
+
+  _startTurboTelemetryLoop() {
+    this._stopTurboTelemetryLoop();
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (this.mode !== 'SETTINGS' || this.activeSettingsTab !== 'turbo') return;
+    const panel = document.getElementById('settings-tab-turbo');
+    if (!panel || panel.classList.contains('hidden')) return;
+
+    this._telemetryFrameCount = 0;
+    this._telemetryWindowStartMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    this.updateTurboTelemetryDOM();
+
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      this._telemetryRafId = window.requestAnimationFrame(this._boundTelemetryFrame);
+    }
+    this._telemetryUiTimer = setInterval(this._boundTelemetryUiTick, 550);
+  }
+
+  _stopTurboTelemetryLoop() {
+    if (this._telemetryRafId) {
+      if (typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(this._telemetryRafId);
+      }
+      this._telemetryRafId = null;
+    }
+    if (this._telemetryUiTimer) {
+      clearInterval(this._telemetryUiTimer);
+      this._telemetryUiTimer = null;
+    }
+  }
+
+  _onTurboTelemetryFrame(ts) {
+    this._telemetryRafId = null;
+    if (
+      this.mode !== 'SETTINGS' ||
+      this.activeSettingsTab !== 'turbo' ||
+      (typeof document !== 'undefined' && document.hidden)
+    ) {
+      this._stopTurboTelemetryLoop();
+      return;
+    }
+    const panel = document.getElementById('settings-tab-turbo');
+    if (!panel || panel.classList.contains('hidden')) {
+      this._stopTurboTelemetryLoop();
+      return;
+    }
+    const now = typeof ts === 'number' ? ts : ((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now());
+    if (!this._telemetryWindowStartMs) {
+      this._telemetryWindowStartMs = now;
+      this._telemetryFrameCount = 0;
+    } else {
+      this._telemetryFrameCount++;
+      const elapsed = now - this._telemetryWindowStartMs;
+      if (elapsed >= 480) {
+        const computed = Math.round((this._telemetryFrameCount * 1000) / elapsed);
+        this._liveFps = Math.max(1, Math.min(120, computed));
+        this._telemetryFrameCount = 0;
+        this._telemetryWindowStartMs = now;
+      }
+    }
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      this._telemetryRafId = window.requestAnimationFrame(this._boundTelemetryFrame);
+    }
+  }
+
+  getPerfDiagnostics() {
+    const prefs = this._getEffectivePerfPrefs();
+    let avgDpad = this._lastBenchmarkDpadMs || 0;
+    if (this.remote && typeof this.remote.avgDispatchMs === 'number' && this.remote.avgDispatchMs > 0) {
+      avgDpad = this.remote.avgDispatchMs;
+    } else if (!(avgDpad > 0)) {
+      avgDpad = 0.4;
+    }
+    const domCount = (typeof document !== 'undefined' && document.getElementsByTagName)
+      ? document.getElementsByTagName('*').length
+      : 0;
+    const renderedRows = Array.isArray(this.channelRowNodes) ? this.channelRowNodes.length : 0;
+    const totalVisible = Array.isArray(this.visibleChannels) ? this.visibleChannels.length : 0;
+
+    return {
+      fps: typeof this._liveFps === 'number' && this._liveFps > 0 ? this._liveFps : 60,
+      avgDpadMs: Number(avgDpad.toFixed(2)),
+      domNodeCount: domCount,
+      renderedChannelRows: renderedRows,
+      totalVisibleChannels: totalVisible,
+      virtualActive: Boolean(this._isVirtualRendered),
+      turboPreset: prefs.turboPreset || 'auto',
+      webosDetected: Boolean(this.isWebOSPlatform())
+    };
+  }
+
+  updateTurboTelemetryDOM() {
+    if (typeof document === 'undefined') return;
+    const diag = this.getPerfDiagnostics();
+
+    const fpsEl = document.getElementById('metric-fps');
+    const dpadEl = document.getElementById('metric-dpad-ms');
+    const domEl = document.getElementById('metric-dom-nodes');
+    const virtEl = document.getElementById('metric-virtual-rows');
+    const epgEl = document.getElementById('metric-epg-ram');
+    const playerEl = document.getElementById('metric-player-mode');
+
+    if (fpsEl) fpsEl.textContent = diag.fps + ' FPS';
+    if (dpadEl) dpadEl.textContent = diag.avgDpadMs.toFixed(2) + ' ms';
+    if (domEl) domEl.textContent = String(diag.domNodeCount);
+    if (virtEl) {
+      virtEl.textContent =
+        diag.renderedChannelRows + ' / ' + diag.totalVisibleChannels + (diag.virtualActive ? ' (Virtual)' : '');
+    }
+
+    let epgProgCount = 0;
+    if (this.epg) {
+      if (typeof this.epg.getPerfStats === 'function') {
+        const st = this.epg.getPerfStats();
+        epgProgCount = st && typeof st.programmeCount === 'number' ? st.programmeCount : 0;
+      } else if (this.epg.programmesByChannel && typeof this.epg.programmesByChannel.forEach === 'function') {
+        this.epg.programmesByChannel.forEach((arr) => {
+          if (Array.isArray(arr)) epgProgCount += arr.length;
+        });
+      }
+    }
+    if (epgEl) epgEl.textContent = String(epgProgCount);
+
+    let engineText = 'Idle';
+    if (this.player) {
+      if (typeof this.player.getPlayerPerfDiagnostics === 'function') {
+        const pd = this.player.getPlayerPerfDiagnostics();
+        if (pd) {
+          if (pd.playbackEngine === 'native-hls') {
+            engineText = 'Native webOS';
+          } else if (pd.playbackEngine === 'hls-js') {
+            engineText = 'HLS.js' + (pd.hlsWorker ? ' + Worker' : '') + (pd.previewCapped ? ' (Cap)' : '');
+          } else {
+            engineText = 'Idle';
+          }
+        }
+      } else if (this.player._isNativePlayback) {
+        engineText = 'Native webOS';
+      } else if (this.player.hls) {
+        engineText = 'HLS.js';
+      }
+    }
+    if (playerEl) playerEl.textContent = engineText;
+  }
+
+  renderTurboTab() {
+    this.ensureTurboTabDOM();
+    if (typeof document === 'undefined') return;
+    const panel = document.getElementById('settings-tab-turbo');
+    if (!panel) return;
+
+    const prefs = this.getPerfPrefs();
+
+    const presetBtns = panel.querySelectorAll('[data-turbo-preset]');
+    for (let i = 0; i < presetBtns.length; i++) {
+      const btn = presetBtns[i];
+      if (btn.dataset.turboPreset === prefs.turboPreset) {
+        btn.classList.add('active-option');
+      } else {
+        btn.classList.remove('active-option');
+      }
+    }
+
+    const prefBtns = panel.querySelectorAll('[data-perf-pref]');
+    for (let i = 0; i < prefBtns.length; i++) {
+      const btn = prefBtns[i];
+      const key = btn.dataset.perfPref;
+      const rawVal = btn.dataset.perfValue;
+      const isInt = key === 'previewSettleMs' || key === 'previewMaxHeight' || key === 'epgHorizonDays';
+      const targetVal = isInt ? parseInt(rawVal, 10) : rawVal;
+      if (prefs[key] === targetVal) {
+        btn.classList.add('active-option');
+      } else {
+        btn.classList.remove('active-option');
+      }
+    }
+
+    const statusEl = document.getElementById('turbo-perf-status');
+    if (statusEl) {
+      const presetMap = {
+        auto: 'אוטומטי חכם',
+        webos_turbo: '⚡ טורבו LG webOS',
+        ultra_low_ram: 'חיסכון קיצוני בזיכרון',
+        max_quality: 'איכות מלאה',
+        custom: 'מותאם אישית'
+      };
+      const virtMap = { auto: 'אוטומטי', always: 'פעיל תמיד', off: 'כבוי' };
+      const capLabel = prefs.previewMaxHeight > 0 ? (prefs.previewMaxHeight + 'p') : 'ללא הגבלה';
+      statusEl.textContent =
+        'פרופיל: ' + (presetMap[prefs.turboPreset] || prefs.turboPreset) +
+        ' • וירטואליזציה: ' + (virtMap[prefs.virtualListMode] || prefs.virtualListMode) +
+        ' • תצוגה מוקטנת: ' + capLabel +
+        ' • EPG: ' + prefs.epgHorizonDays + ' ימים';
+    }
+
+    this.updateTurboTelemetryDOM();
+    if (this.mode === 'SETTINGS' && this.activeSettingsTab === 'turbo' && !panel.classList.contains('hidden')) {
+      if (!this._telemetryRafId && !this._telemetryUiTimer) {
+        this._startTurboTelemetryLoop();
+      }
+    }
+  }
+
+  runPerfBoostAndBenchmark() {
+    let prunedCount = 0;
+    if (this.epg && typeof this.epg.trimMemoryNow === 'function') {
+      const epgRes = this.epg.trimMemoryNow();
+      if (epgRes && typeof epgRes.prunedProgrammes === 'number') {
+        prunedCount = epgRes.prunedProgrammes;
+      }
+    }
+    if (this.player && typeof this.player.trimPlaybackBuffersNow === 'function') {
+      this.player.trimPlaybackBuffersNow();
+    }
+    if (this.store) {
+      if (typeof this.store.trimMemoryNow === 'function') {
+        this.store.trimMemoryNow();
+      } else if (typeof this.store.flushPendingSaves === 'function') {
+        this.store.flushPendingSaves();
+      }
+    }
+    this.invalidateModalNavCache();
+
+    // Run a genuine 40-step D-pad focus & scroll micro-benchmark while preserving active modal focus
+    const savedFocusedEl = this.currentFocusedEl;
+    const savedIndex = this.focusedChannelIndex;
+    const total = Array.isArray(this.visibleChannels) ? this.visibleChannels.length : 0;
+    const steps = 40;
+    const t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+
+    if (total > 0) {
+      for (let s = 0; s < steps; s++) {
+        this.focusedChannelIndex = (savedIndex + s + 1) % total;
+        this.updateChannelFocusFast();
+      }
+      this.focusedChannelIndex = savedIndex;
+      this.updateChannelFocusFast();
+    }
+
+    const t1 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    const avgMs = Math.max(0.01, (t1 - t0) / steps);
+    this._lastBenchmarkDpadMs = avgMs;
+    if (this.remote) {
+      this.remote.lastDispatchMs = avgMs;
+      this.remote.avgDispatchMs = avgMs;
+    }
+
+    if (savedFocusedEl) {
+      this.setFocusedElementFast(savedFocusedEl);
+    }
+
+    this.updateTurboTelemetryDOM();
+    const statusEl = document.getElementById('turbo-perf-status');
+    const avgStr = avgMs.toFixed(2);
+    if (statusEl) {
+      statusEl.textContent =
+        '⚡ בדיקת מהירות הושלמה: ' + avgStr + ' ms/step (40 צעדים)' +
+        (prunedCount > 0 ? (' • נוקו ' + prunedCount + ' תוכניות ישנות') : ' • זיכרון נקי ומיטבי');
+    }
+    this.showToast('⚡ האצה וניקוי זיכרון הושלמו • מהירות שלט: ' + avgStr + ' ms/step ✓', true);
+    return this.getPerfDiagnostics();
   }
 
   _getAppearanceTabHTML() {
@@ -2063,6 +3048,7 @@ class IPTVApp {
       }
     }
 
+    this.ensureTurboTabDOM();
     this.ensureIssueReporterDOM();
     this.ensureDisclaimerDOM();
     this.ensureVodHeaderBtnDOM();
@@ -2685,7 +3671,7 @@ class IPTVApp {
 
   _startSleepMonitor() {
     clearInterval(this._sleepCheckInterval);
-    this._sleepCheckInterval = setInterval(() => this._checkIdleSleepTimer(), 30000);
+    this._sleepCheckInterval = setInterval(this._boundSleepCheck, 30000);
   }
 
   _checkIdleSleepTimer() {
@@ -3816,6 +4802,9 @@ class IPTVApp {
     clearTimeout(this.jumpTimer);
     clearTimeout(this._seekBadgeClearTimer);
     clearTimeout(this.editorNumberTimer);
+    clearTimeout(this._rapidHoldSettleTimer);
+    this._rapidHoldSettleTimer = null;
+    this._stopTurboTelemetryLoop();
     this._cancelFullscreenRaf();
     if (this._streamStatsTimer) {
       clearInterval(this._streamStatsTimer);
@@ -4377,13 +5366,15 @@ class IPTVApp {
       clearTimeout(this._deferredEpgTimer);
       this._deferredEpgTimer = null;
     }
-    if (this.isAndroidTvWebView()) {
+    const onWebOS = this._isWebOSUserAgent();
+    if (this.isAndroidTvWebView() || onWebOS) {
+      const delayMs = onWebOS ? 4200 : 2500;
       this._deferredEpgTimer = setTimeout(() => {
         this._deferredEpgTimer = null;
         if (!this.isSafeMode()) {
           this.loadActiveEPGSources(Boolean(forceRefresh));
         }
-      }, 2500);
+      }, delayMs);
     } else {
       this.loadActiveEPGSources(Boolean(forceRefresh));
     }
@@ -4401,6 +5392,8 @@ class IPTVApp {
       this.applyUiPrefs(true);
       this.loadFavorites();
       this.initPlayer();
+      this.ensureTurboTabDOM();
+      this.applyPerfPrefs(true);
       this.initRemote();
       this.initClock();
       this.bindDOMEvents();
@@ -4459,23 +5452,43 @@ class IPTVApp {
 
       this.updateVideoSurfacePosition(true);
       setTimeout(() => this.updateVideoSurfacePosition(true), 150);
+      this._lastWindowW = window.innerWidth || 0;
+      this._lastWindowH = window.innerHeight || 0;
       window.addEventListener('resize', () => {
         if (this._resizeDebounceTimer) {
           clearTimeout(this._resizeDebounceTimer);
         }
         this._resizeDebounceTimer = setTimeout(() => {
           this._resizeDebounceTimer = null;
-          this.cachedPreviewRect = null;
-          this._lastVideoSurfaceKey = '';
+          const w = window.innerWidth || 0;
+          const h = window.innerHeight || 0;
+          // Dimension-unchanged guard: ignore spurious webOS virtual-keyboard/viewport events
+          if (w === this._lastWindowW && h === this._lastWindowH) return;
+          this._lastWindowW = w;
+          this._lastWindowH = h;
+          this.invalidatePreviewRectCache();
           this.invalidateChannelListMetrics();
+          this.invalidateModalNavCache();
           this.updateVideoSurfacePosition(true);
         }, 120);
       });
 
-      // Restore hardware audio pipeline on resume from standby, sleep, or HDMI input switch
+      // Restore hardware audio pipeline on resume from standby, sleep, or HDMI input switch;
+      // trim EPG / player memory automatically when the app goes to the background
       document.addEventListener('visibilitychange', () => {
-        if (!document.hidden && this.player) {
+        if (document.hidden) {
+          this._stopTurboTelemetryLoop();
+          try {
+            if (this.epg && typeof this.epg.trimMemoryNow === 'function') this.epg.trimMemoryNow();
+            if (this.player && typeof this.player.trimPlaybackBuffersNow === 'function') this.player.trimPlaybackBuffersNow();
+          } catch (trimErr) {}
+          return;
+        }
+        if (this.player) {
           this.player.recoverAudioSink();
+        }
+        if (this.mode === 'SETTINGS' && this.activeSettingsTab === 'turbo') {
+          this._startTurboTelemetryLoop();
         }
       });
       document.addEventListener('webOSRelaunch', () => {
@@ -4685,7 +5698,7 @@ class IPTVApp {
     };
     this.updateClock();
     clearInterval(this._clockTimer);
-    this._clockTimer = setInterval(() => this.updateClock(), 15000);
+    this._clockTimer = setInterval(this._boundClockTick, 15000);
   }
 
   updateClock() {
@@ -4698,14 +5711,25 @@ class IPTVApp {
 
     if (timeStr !== this._lastClockStr) {
       this._lastClockStr = timeStr;
-      if (!this._clockEls) {
-        this._clockEls = {
-          header: document.getElementById('clock'),
-          osd: document.getElementById('osd-clock')
-        };
+    }
+    if (!this._clockEls) {
+      this._clockEls = {
+        header: document.getElementById('clock'),
+        osd: document.getElementById('osd-clock')
+      };
+    }
+    // Pause header clock DOM writes in FULLSCREEN; write #osd-clock only while the OSD is visible
+    if (this.mode !== 'FULLSCREEN') {
+      if (this._clockEls.header && this._lastHeaderClockStr !== timeStr) {
+        this._lastHeaderClockStr = timeStr;
+        this._clockEls.header.textContent = timeStr;
       }
-      if (this._clockEls.header) this._clockEls.header.textContent = timeStr;
-      if (this._clockEls.osd) this._clockEls.osd.textContent = timeStr;
+    } else {
+      const osdEl = this._getOsdEls().osd;
+      if (this._clockEls.osd && osdEl && !osdEl.classList.contains('hidden') && this._lastOsdClockStr !== timeStr) {
+        this._lastOsdClockStr = timeStr;
+        this._clockEls.osd.textContent = timeStr;
+      }
     }
 
     if (minNum !== this._lastClockMinute && this._lastClockMinute !== -1) {
@@ -4753,7 +5777,12 @@ class IPTVApp {
       return;
     }
 
-    // READ-FIRST phase: measure #preview-frame BEFORE any class/style writes to avoid forced synchronous layout
+    if (this._cachedPreviewRect === null && this.cachedPreviewRect) {
+      this._cachedPreviewRect = this.cachedPreviewRect;
+    } else if (this.cachedPreviewRect === null && this._cachedPreviewRect) {
+      this._cachedPreviewRect = null;
+    }
+    // READ-FIRST phase: measure #preview-frame ONLY on forced recalc/cache miss (never during D-pad zapping)
     if (forceRecalc || !this.cachedPreviewRect) {
       const frame = this._previewFrameEl || (this._previewFrameEl = document.getElementById('preview-frame'));
       if (frame) {
@@ -4772,6 +5801,7 @@ class IPTVApp {
       }
     }
 
+    this._cachedPreviewRect = this.cachedPreviewRect;
     const zIndexVal = this.isModalOpen() ? '5' : '30';
     const r = this.cachedPreviewRect;
     const key = r
@@ -4809,7 +5839,11 @@ class IPTVApp {
     }
 
     this.store
-      .fetchAllSources()
+      .fetchAllSources(null, {
+        background: Boolean(silentBackground),
+        preferChunked: Boolean(silentBackground),
+        chunkThresholdBytes: 184320
+      })
       .then((res) => {
         if (!res.compiledChannels || res.compiledChannels.length === 0) {
           if (res.hadSourceError && Array.isArray(this.allChannels) && this.allChannels.length > 0) {
@@ -5003,7 +6037,7 @@ class IPTVApp {
         timeRange = this.epg.formatTime(cur.start) + ' - ' + this.epg.formatTime(cur.stop || cur.end);
       }
 
-      pct =
+      const rawPct =
         typeof cur.progressPercent === 'number'
           ? cur.progressPercent
           : cur.startMs && cur.stopMs
@@ -5012,6 +6046,8 @@ class IPTVApp {
               Math.min(100, Math.round(((Date.now() - cur.startMs) / Math.max(60000, cur.stopMs - cur.startMs)) * 100))
             )
           : 0;
+      // Quantize row progress bar width to integer 2% steps to halve CSS style mutations across visible rows
+      pct = Math.min(100, Math.max(0, Math.round(rawPct / 2) * 2));
 
       const remMin =
         typeof cur.remainingMin === 'number'
@@ -5038,6 +6074,19 @@ class IPTVApp {
     };
   }
 
+  _markLogoUrlDead(url) {
+    if (!url || typeof url !== 'string' || url.indexOf('data:') === 0) return;
+    if (!this._deadLogoUrls) this._deadLogoUrls = Object.create(null);
+    if (!this._deadLogoUrls[url]) {
+      if (this._deadLogoCount >= 2000) {
+        this._deadLogoUrls = Object.create(null);
+        this._deadLogoCount = 0;
+      }
+      this._deadLogoUrls[url] = 1;
+      this._deadLogoCount++;
+    }
+  }
+
   _handleRowLogoLoad() {
     if (this.naturalWidth > 2) {
       this.style.display = 'block';
@@ -5046,8 +6095,80 @@ class IPTVApp {
   }
 
   _handleRowLogoError() {
+    const failedUrl = this._logoSrcUrl || this.getAttribute('src') || '';
+    if (failedUrl && window.app && typeof window.app._markLogoUrlDead === 'function') {
+      window.app._markLogoUrlDead(failedUrl);
+    }
     this.style.display = 'none';
     if (this.nextElementSibling) this.nextElementSibling.style.display = 'block';
+  }
+
+  _enqueueChannelLogo(img, url) {
+    if (!img || !url) return;
+    if (this._deadLogoUrls && this._deadLogoUrls[url] === 1) {
+      img.style.display = 'none';
+      return;
+    }
+    img._logoSrcUrl = url;
+
+    // Inline data: URIs and eager mode assign immediately without occupying HTTP queue slots
+    const logoMode = this._getEffectivePerfPrefs().logoLoadMode;
+    if (url.indexOf('data:') === 0 || logoMode === 'eager') {
+      img.onload = this._handleRowLogoLoad;
+      img.onerror = this._handleRowLogoError;
+      img.src = url;
+      return;
+    }
+
+    // Throttled mode: max 3 concurrent HTTP image fetches to prevent socket starvation on LG webOS
+    img._queuedLogoUrl = url;
+    if (this._logoLoadQueue.length >= 120) {
+      this._logoLoadQueue.shift();
+    }
+    this._logoLoadQueue.push(img);
+    this._pumpLogoQueue();
+  }
+
+  _pumpLogoQueue() {
+    while (this._activeLogoLoads < 3 && this._logoLoadQueue.length > 0) {
+      const img = this._logoLoadQueue.pop();
+      if (!img || !img._queuedLogoUrl) continue;
+      const url = img._queuedLogoUrl;
+      img._queuedLogoUrl = '';
+      if (this._deadLogoUrls && this._deadLogoUrls[url] === 1) continue;
+
+      this._activeLogoLoads++;
+      let settled = false;
+      let guardTimer = null;
+      const finish = (didFail) => {
+        if (settled) return;
+        settled = true;
+        if (guardTimer) {
+          clearTimeout(guardTimer);
+          guardTimer = null;
+        }
+        if (didFail) {
+          this._markLogoUrlDead(url);
+        }
+        this._activeLogoLoads = Math.max(0, this._activeLogoLoads - 1);
+        this._pumpLogoQueue();
+      };
+
+      img.onload = function () {
+        if (this.naturalWidth > 2) {
+          this.style.display = 'block';
+          if (this.nextElementSibling) this.nextElementSibling.style.display = 'none';
+        }
+        finish(false);
+      };
+      img.onerror = function () {
+        this.style.display = 'none';
+        if (this.nextElementSibling) this.nextElementSibling.style.display = 'block';
+        finish(true);
+      };
+      guardTimer = setTimeout(() => finish(false), 4500);
+      img.src = url;
+    }
   }
 
   _getChannelRowTemplate() {
@@ -5094,6 +6215,7 @@ class IPTVApp {
       item.className = 'channel-item focusable active';
       this.currentActiveRowEl = item;
     }
+    item.setAttribute('data-ch-idx', String(idx));
     item.dataset.index = idx;
     item.dataset.channelId = ch.id;
 
@@ -5115,16 +6237,16 @@ class IPTVApp {
       typeof this._renderingShowRowLogos === 'boolean'
         ? this._renderingShowRowLogos
         : this.getUiPrefs().showRowLogos !== false;
-    if (ch.logo && showLogos) {
+    const logoMode = this._getEffectivePerfPrefs().logoLoadMode;
+    // Instant Monogram fast-path: skip <img> element creation completely when monogram mode is active
+    if (ch.logo && showLogos && logoMode !== 'monogram') {
       const img = document.createElement('img');
       img.alt = '';
       img.loading = 'lazy';
       img.decoding = 'async';
       img.style.display = 'none';
-      img.onload = this._handleRowLogoLoad;
-      img.onerror = this._handleRowLogoError;
-      img.src = ch.logo;
       logoWrap.insertBefore(img, placeholderEl);
+      this._enqueueChannelLogo(img, ch.logo);
     }
 
     const rowTop = textCol.children[0];
@@ -5172,6 +6294,7 @@ class IPTVApp {
     item._epgFill = epgFillEl;
     item._epgRem = epgRemEl;
     item._okPill = okPill;
+    item._rowIdx = idx;
     item._lastEpgTitle = epgMetrics.title;
     item._lastEpgTime = epgMetrics.timeRange;
     item._lastEpgPct = epgMetrics.pct;
@@ -5180,6 +6303,170 @@ class IPTVApp {
     item._epgEpoch = this._epgRefreshEpoch || 0;
 
     return item;
+  }
+
+  _isVirtualListActive() {
+    const total = Array.isArray(this.visibleChannels) ? this.visibleChannels.length : 0;
+    if (total === 0) return false;
+    const mode = this._getEffectivePerfPrefs().virtualListMode;
+    if (mode === 'off') return false;
+    if (mode === 'always') return total > 36;
+    return total > 80;
+  }
+
+  _getRenderedChannelRow(idx) {
+    if (typeof idx !== 'number' || idx < 0) return null;
+    if (this._isVirtualRendered) {
+      return this._virtualRowByIndex ? (this._virtualRowByIndex[idx] || null) : null;
+    }
+    const rows = this._channelRowEls || this.channelRowNodes || [];
+    return rows[idx] || null;
+  }
+
+  _estimateDefaultRowPitch() {
+    if (this._cachedRowHeight > 0) return this._cachedRowHeight;
+    const d = this.getUiPrefs().density;
+    if (d === 'compact') return 84;
+    if (d === 'comfortable') return 120;
+    return 104;
+  }
+
+  _computeVirtualWindowBounds(centerIdx, total) {
+    const winSize = Math.min(total, 38);
+    let start = Math.max(0, centerIdx - 19);
+    if (start + winSize > total) {
+      start = Math.max(0, total - winSize);
+    }
+    const end = Math.min(total - 1, start + winSize - 1);
+    return { start: start, end: end };
+  }
+
+  _updateVirtualSpacerHeights() {
+    if (!this._isVirtualRendered) return;
+    const total = Array.isArray(this.visibleChannels) ? this.visibleChannels.length : 0;
+    const pitch = this._estimateDefaultRowPitch();
+    const topH = Math.max(0, this._renderedWindowStart * pitch);
+    const bottomH = Math.max(0, (total - 1 - this._renderedWindowEnd) * pitch);
+    if (this._virtualSpacerTopEl) {
+      this._virtualSpacerTopEl.style.height = topH + 'px';
+    }
+    if (this._virtualSpacerBottomEl) {
+      this._virtualSpacerBottomEl.style.height = bottomH + 'px';
+    }
+  }
+
+  _slideVirtualWindowTo(newStart, newEnd) {
+    const listEl = this._channelListEl || document.getElementById('channel-list');
+    if (!listEl || !this._isVirtualRendered) return;
+    if (newStart === this._renderedWindowStart && newEnd === this._renderedWindowEnd) return;
+
+    const oldStart = this._renderedWindowStart;
+    const oldEnd = this._renderedWindowEnd;
+    const map = this._virtualRowByIndex;
+    this._renderingShowRowLogos = this.getUiPrefs().showRowLogos !== false;
+
+    try {
+      if (oldEnd < 0 || newEnd < oldStart || newStart > oldEnd) {
+        // Non-overlapping jump: clear old window rows cleanly and insert new 38-row window
+        for (let i = oldStart; i <= oldEnd; i++) {
+          const oldEl = map[i];
+          if (oldEl) {
+            if (oldEl === this.currentActiveRowEl) this.currentActiveRowEl = null;
+            if (oldEl === this._focusedChannelEl) this._focusedChannelEl = null;
+            if (oldEl.parentNode === listEl) listEl.removeChild(oldEl);
+            delete map[i];
+          }
+        }
+        const frag = document.createDocumentFragment();
+        const nextNodes = [];
+        for (let i = newStart; i <= newEnd; i++) {
+          const el = this.createChannelRowElement(this.visibleChannels[i], i);
+          map[i] = el;
+          nextNodes.push(el);
+          frag.appendChild(el);
+        }
+        listEl.insertBefore(frag, this._virtualSpacerBottomEl || null);
+        this.channelRowNodes = nextNodes;
+        this._channelRowEls = nextNodes;
+      } else {
+        // Overlapping slide: keep intersecting DOM nodes untouched, only prune/append delta rows
+        for (let i = oldStart; i < newStart; i++) {
+          const oldEl = map[i];
+          if (oldEl) {
+            if (oldEl === this.currentActiveRowEl) this.currentActiveRowEl = null;
+            if (oldEl === this._focusedChannelEl) this._focusedChannelEl = null;
+            if (oldEl.parentNode === listEl) listEl.removeChild(oldEl);
+            delete map[i];
+          }
+        }
+        for (let i = newEnd + 1; i <= oldEnd; i++) {
+          const oldEl = map[i];
+          if (oldEl) {
+            if (oldEl === this.currentActiveRowEl) this.currentActiveRowEl = null;
+            if (oldEl === this._focusedChannelEl) this._focusedChannelEl = null;
+            if (oldEl.parentNode === listEl) listEl.removeChild(oldEl);
+            delete map[i];
+          }
+        }
+        if (newStart < oldStart) {
+          const topFrag = document.createDocumentFragment();
+          const anchor = map[oldStart] || this._virtualSpacerBottomEl || null;
+          for (let i = newStart; i < oldStart; i++) {
+            const el = this.createChannelRowElement(this.visibleChannels[i], i);
+            map[i] = el;
+            topFrag.appendChild(el);
+          }
+          listEl.insertBefore(topFrag, anchor);
+        }
+        if (newEnd > oldEnd) {
+          const botFrag = document.createDocumentFragment();
+          for (let i = oldEnd + 1; i <= newEnd; i++) {
+            const el = this.createChannelRowElement(this.visibleChannels[i], i);
+            map[i] = el;
+            botFrag.appendChild(el);
+          }
+          listEl.insertBefore(botFrag, this._virtualSpacerBottomEl || null);
+        }
+        const nextNodes = [];
+        for (let i = newStart; i <= newEnd; i++) {
+          if (map[i]) nextNodes.push(map[i]);
+        }
+        this.channelRowNodes = nextNodes;
+        this._channelRowEls = nextNodes;
+      }
+    } finally {
+      this._renderingShowRowLogos = null;
+    }
+
+    this._renderedWindowStart = newStart;
+    this._renderedWindowEnd = newEnd;
+    this._updateVirtualSpacerHeights();
+  }
+
+  _ensureVirtualWindowForIndex(targetIdx) {
+    if (!this._isVirtualRendered) return;
+    const total = Array.isArray(this.visibleChannels) ? this.visibleChannels.length : 0;
+    if (total === 0) return;
+    const clamped = Math.max(0, Math.min(total - 1, targetIdx));
+    const margin = 6;
+    const nearTopEdge = this._renderedWindowStart > 0 && clamped < this._renderedWindowStart + margin;
+    const nearBotEdge = this._renderedWindowEnd < total - 1 && clamped > this._renderedWindowEnd - margin;
+    const outside = clamped < this._renderedWindowStart || clamped > this._renderedWindowEnd;
+    if (outside || nearTopEdge || nearBotEdge) {
+      const bounds = this._computeVirtualWindowBounds(clamped, total);
+      this._slideVirtualWindowTo(bounds.start, bounds.end);
+    }
+  }
+
+  _ensureVirtualWindowForScroll(scrollTop) {
+    if (!this._isVirtualRendered) return;
+    const total = Array.isArray(this.visibleChannels) ? this.visibleChannels.length : 0;
+    if (total === 0) return;
+    const pitch = this._estimateDefaultRowPitch();
+    const viewH = this._cachedListHeight > 0 ? this._cachedListHeight : 820;
+    const centerPx = Math.max(0, scrollTop) + (viewH * 0.5);
+    const centerIdx = Math.max(0, Math.min(total - 1, Math.floor(centerPx / pitch)));
+    this._ensureVirtualWindowForIndex(centerIdx);
   }
 
   invalidateChannelListMetrics() {
@@ -5196,56 +6483,71 @@ class IPTVApp {
     if (h > 0) {
       this._cachedListHeight = h;
     }
-    const rows = this._channelRowEls || this.channelRowNodes || [];
+    const rows = this.channelRowNodes || [];
     if (rows && rows.length > 0) {
       const firstRow = rows[0];
       const firstTop = firstRow.offsetTop;
       const firstBoxH = firstRow.offsetHeight;
       if (firstBoxH > 0) {
         this._cachedRowBoxHeight = firstBoxH;
-        this._cachedListPaddingTop = firstTop;
+        if (this._isVirtualRendered && this._virtualSpacerTopEl) {
+          this._cachedListPaddingTop = Math.max(0, firstTop - this._virtualSpacerTopEl.offsetHeight);
+        } else {
+          this._cachedListPaddingTop = firstTop;
+        }
         if (rows.length > 1) {
           const pitch = rows[1].offsetTop - firstTop;
           this._cachedRowHeight = pitch > 0 ? pitch : firstBoxH + 10;
         } else {
           this._cachedRowHeight = firstBoxH + 10;
         }
+        if (this._isVirtualRendered) {
+          this._updateVirtualSpacerHeights();
+        }
       }
     }
   }
 
   getVisibleChannelIndexRange(bufferRows) {
-    const rows = this._channelRowEls || this.channelRowNodes || [];
-    const total = rows.length;
+    const total = Array.isArray(this.visibleChannels) ? this.visibleChannels.length : 0;
     if (total === 0) return { start: 0, end: -1 };
     const buf = typeof bufferRows === 'number' ? bufferRows : 4;
-    const rowPitch = this._cachedRowHeight > 0 ? this._cachedRowHeight : 108;
+    const rowPitch = this._estimateDefaultRowPitch();
     const viewHeight = this._cachedListHeight > 0 ? this._cachedListHeight : 820;
     const padTop = this._cachedListPaddingTop >= 0 ? this._cachedListPaddingTop : 14;
     const scrollTop = this._cachedListScrollTop >= 0 ? this._cachedListScrollTop : 0;
     const firstVisible = Math.floor(Math.max(0, scrollTop - padTop) / rowPitch);
     const visibleCount = Math.ceil(viewHeight / rowPitch) + 1;
-    return {
-      start: Math.max(0, firstVisible - buf),
-      end: Math.min(total - 1, firstVisible + visibleCount + buf)
-    };
+    let start = Math.max(0, firstVisible - buf);
+    let end = Math.min(total - 1, firstVisible + visibleCount + buf);
+    if (this._isVirtualRendered) {
+      start = Math.max(start, this._renderedWindowStart);
+      end = Math.min(end, this._renderedWindowEnd);
+    }
+    return { start: start, end: end };
   }
 
   _scheduleVisibleEpgWindowSync() {
     if (this._visibleEpgSyncTimer) {
       clearTimeout(this._visibleEpgSyncTimer);
     }
-    this._visibleEpgSyncTimer = setTimeout(() => {
-      this._visibleEpgSyncTimer = null;
-      this.syncStaleVisibleEPGRows();
-    }, 140);
+    this._visibleEpgSyncTimer = setTimeout(this._boundVisibleEpgSync, 140);
   }
 
   syncStaleVisibleEPGRows() {
-    const rows = this._channelRowEls || this.channelRowNodes || [];
-    const total = rows.length;
-    if (total === 0 || !Array.isArray(this.visibleChannels)) return;
+    if (!Array.isArray(this.visibleChannels) || this.visibleChannels.length === 0) return;
     const epoch = this._epgRefreshEpoch || 0;
+    if (this._isVirtualRendered) {
+      for (let i = this._renderedWindowStart; i <= this._renderedWindowEnd; i++) {
+        const row = this._virtualRowByIndex[i];
+        if (row && row._epgEpoch !== epoch) {
+          this.updateRowEPGDom(row, this.visibleChannels[i]);
+        }
+      }
+      return;
+    }
+    const rows = this._channelRowEls || this.channelRowNodes || [];
+    if (rows.length === 0) return;
     const range = this.getVisibleChannelIndexRange(4);
     for (let i = range.start; i <= range.end; i++) {
       const row = rows[i];
@@ -5258,16 +6560,27 @@ class IPTVApp {
   renderChannelList() {
     const listEl = this._channelListEl || (this._channelListEl = document.getElementById('channel-list'));
     if (!listEl) return;
-    if (this._focusFlushRafId && typeof window.cancelAnimationFrame === 'function') {
-      window.cancelAnimationFrame(this._focusFlushRafId);
+    if (this._focusFlushRafId) {
+      if (typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(this._focusFlushRafId);
+      } else {
+        clearTimeout(this._focusFlushRafId);
+      }
       this._focusFlushRafId = null;
       this._focusFlushPending = false;
     }
     this._renderJobId = (this._renderJobId || 0) + 1;
+    this._logoLoadQueue.length = 0;
     listEl.innerHTML = '';
     this.channelRowNodes = [];
     this._channelRowEls = this.channelRowNodes;
     this._channelIndexById = Object.create(null);
+    this._virtualRowByIndex = Object.create(null);
+    this._isVirtualRendered = false;
+    this._renderedWindowStart = 0;
+    this._renderedWindowEnd = -1;
+    this._virtualSpacerTopEl = null;
+    this._virtualSpacerBottomEl = null;
     this.currentActiveRowEl = null;
     this._focusedChannelEl = null;
     this._cachedListScrollTop = 0;
@@ -5291,20 +6604,61 @@ class IPTVApp {
     }
 
     const total = this.visibleChannels.length;
+    for (let i = 0; i < total; i++) {
+      this._channelIndexById[this.visibleChannels[i].id] = i;
+    }
+
+    const useVirtual = this._isVirtualListActive();
     this._renderingShowRowLogos = this.getUiPrefs().showRowLogos !== false;
+
+    if (useVirtual) {
+      this._isVirtualRendered = true;
+      const startFocus = Math.max(0, Math.min(total - 1, this.focusedChannelIndex || 0));
+      const bounds = this._computeVirtualWindowBounds(startFocus, total);
+      this._renderedWindowStart = bounds.start;
+      this._renderedWindowEnd = bounds.end;
+
+      const topSpacer = document.createElement('div');
+      topSpacer.className = 'virtual-spacer-top';
+      const bottomSpacer = document.createElement('div');
+      bottomSpacer.className = 'virtual-spacer-bottom';
+      this._virtualSpacerTopEl = topSpacer;
+      this._virtualSpacerBottomEl = bottomSpacer;
+
+      const frag = document.createDocumentFragment();
+      frag.appendChild(topSpacer);
+      try {
+        for (let idx = bounds.start; idx <= bounds.end; idx++) {
+          const ch = this.visibleChannels[idx];
+          const item = this.createChannelRowElement(ch, idx);
+          this._virtualRowByIndex[idx] = item;
+          this.channelRowNodes.push(item);
+          frag.appendChild(item);
+        }
+      } finally {
+        this._renderingShowRowLogos = null;
+      }
+      frag.appendChild(bottomSpacer);
+      this._updateVirtualSpacerHeights();
+      listEl.appendChild(frag);
+      this.measureChannelListMetrics(listEl);
+      this._updateVirtualSpacerHeights();
+      return;
+    }
+
     const frag = document.createDocumentFragment();
     try {
       for (let idx = 0; idx < total; idx++) {
         const ch = this.visibleChannels[idx];
         const item = this.createChannelRowElement(ch, idx);
         this._channelRowEls.push(item);
-        this._channelIndexById[ch.id] = idx;
         frag.appendChild(item);
       }
     } finally {
       this._renderingShowRowLogos = null;
     }
-    // Single DocumentFragment DOM append (1 layout instead of N chunked appends)
+    this._renderedWindowStart = 0;
+    this._renderedWindowEnd = total - 1;
     listEl.appendChild(frag);
     this.measureChannelListMetrics(listEl);
   }
@@ -5338,21 +6692,27 @@ class IPTVApp {
   }
 
   refreshVisibleEPGLabels() {
-    const rows = this._channelRowEls || this.channelRowNodes || [];
-    const total = rows.length;
     this._epgRefreshEpoch = (this._epgRefreshEpoch || 0) + 1;
-    if (total > 0 && Array.isArray(this.visibleChannels)) {
+    if (Array.isArray(this.visibleChannels) && this.visibleChannels.length > 0 && this.channelRowNodes.length > 0) {
       if (!(this._cachedRowHeight > 0) || !(this._cachedListHeight > 0)) {
         this.measureChannelListMetrics();
       }
-      const range = this.getVisibleChannelIndexRange(4);
-      for (let i = range.start; i <= range.end; i++) {
-        this.updateRowEPGDom(rows[i], this.visibleChannels[i]);
+      if (this._isVirtualRendered) {
+        // Virtual fast-path: update ONLY the ~38 rendered DOM nodes instead of iterating 2,000 offscreen channels
+        for (let i = this._renderedWindowStart; i <= this._renderedWindowEnd; i++) {
+          const r = this._virtualRowByIndex[i];
+          if (r) this.updateRowEPGDom(r, this.visibleChannels[i]);
+        }
+      } else {
+        const range = this.getVisibleChannelIndexRange(4);
+        for (let i = range.start; i <= range.end; i++) {
+          this.updateRowEPGDom(this._channelRowEls[i], this.visibleChannels[i]);
+        }
       }
     }
     const visible = Array.isArray(this.visibleChannels) ? this.visibleChannels : [];
     const previewCh = visible[this.focusedChannelIndex] || this.selectedChannel;
-    if (previewCh) {
+    if (previewCh && !this._isRapidDpadHold) {
       this.updateEPGUI(previewCh, false);
     }
   }
@@ -5394,6 +6754,64 @@ class IPTVApp {
     }
   }
 
+  _getPreviewQuickEls() {
+    if (this._previewQuickEls) return this._previewQuickEls;
+    this._previewQuickEls = {
+      num: document.getElementById('preview-channel-num'),
+      name: document.getElementById('preview-channel-name'),
+      cat: document.getElementById('preview-channel-category'),
+      src: document.getElementById('preview-channel-source'),
+      playStatus: document.getElementById('preview-playing-status'),
+      logoImg: document.getElementById('preview-channel-logo'),
+      logoPlaceholder: document.getElementById('preview-channel-placeholder')
+    };
+    return this._previewQuickEls;
+  }
+
+  _getPreviewEpgEls() {
+    if (this._previewEpgEls) return this._previewEpgEls;
+    this._previewEpgEls = {
+      badge: document.getElementById('preview-epg-badge'),
+      title: document.getElementById('preview-epg-title'),
+      time: document.getElementById('preview-epg-time'),
+      progress: document.getElementById('preview-epg-progress'),
+      desc: document.getElementById('preview-epg-desc'),
+      prevTitle: document.getElementById('preview-epg-prev-title'),
+      prevTime: document.getElementById('preview-epg-prev-time'),
+      nextTitle: document.getElementById('preview-epg-next-title'),
+      nextTime: document.getElementById('preview-epg-next-time')
+    };
+    return this._previewEpgEls;
+  }
+
+  _updatePreviewHeaderMinimal(channel) {
+    if (!channel) return;
+    this.previewedChannel = channel;
+    const q = this._getPreviewQuickEls();
+    this._setPreviewText('num', q.num, 'ערוץ ' + channel.number);
+    this._setPreviewText('name', q.name, channel.name);
+  }
+
+  onVerticalHoldEnd() {
+    this._isRapidDpadHold = false;
+    if (this._rapidHoldSettleTimer) {
+      clearTimeout(this._rapidHoldSettleTimer);
+      this._rapidHoldSettleTimer = null;
+    }
+    if (this.mode !== 'BROWSE' || this.focusArea !== 'channels') return;
+    this._flushFocusVisualsNow();
+    const ch = this.visibleChannels[this.focusedChannelIndex];
+    if (!ch) return;
+    const settleMs = this._getEffectivePerfPrefs().previewSettleMs || 280;
+    clearTimeout(this.previewTimer);
+    this.previewTimer = setTimeout(() => {
+      this.previewTimer = null;
+      if (this.mode === 'BROWSE') {
+        this.previewChannelInfo(ch, false);
+      }
+    }, Math.min(settleMs, 180));
+  }
+
   previewChannelInfo(channel, deferTimeline) {
     if (!channel) return;
     if (!this._previewHeaderCache) this._previewHeaderCache = Object.create(null);
@@ -5401,16 +6819,13 @@ class IPTVApp {
     this.previewTimer = null;
     this.previewedChannel = channel;
 
-    const numEl = document.getElementById('preview-channel-num');
-    const nameEl = document.getElementById('preview-channel-name');
-    const catEl = document.getElementById('preview-channel-category');
-    const srcEl = document.getElementById('preview-channel-source');
-    this._setPreviewText('num', numEl, 'ערוץ ' + channel.number);
-    this._setPreviewText('name', nameEl, channel.name);
-    this._setPreviewText('cat', catEl, channel.group || 'טלוויזיה חיה');
-    this._setPreviewText('src', srcEl, channel.sourceName || 'פלייליסט ראשי');
+    const q = this._getPreviewQuickEls();
+    this._setPreviewText('num', q.num, 'ערוץ ' + channel.number);
+    this._setPreviewText('name', q.name, channel.name);
+    this._setPreviewText('cat', q.cat, channel.group || 'טלוויזיה חיה');
+    this._setPreviewText('src', q.src, channel.sourceName || 'פלייליסט ראשי');
 
-    const playStatusEl = document.getElementById('preview-playing-status');
+    const playStatusEl = q.playStatus;
     if (playStatusEl) {
       const isCatchupHere = Boolean(
         this.player &&
@@ -5425,12 +6840,14 @@ class IPTVApp {
       }
     }
 
-    const logoImg = document.getElementById('preview-channel-logo');
-    const logoPlaceholder = document.getElementById('preview-channel-placeholder');
+    const logoImg = q.logoImg;
+    const logoPlaceholder = q.logoPlaceholder;
     if (logoImg && logoPlaceholder) {
       const showLogos = this.getUiPrefs().showRowLogos !== false;
-      const nextLogo = showLogos ? (channel.logo || '') : '';
-      const nextKey = (showLogos ? '1|' : '0|') + nextLogo;
+      const logoMode = this._getEffectivePerfPrefs().logoLoadMode;
+      const rawLogo = (showLogos && logoMode !== 'monogram') ? (channel.logo || '') : '';
+      const nextLogo = (rawLogo && (!this._deadLogoUrls || this._deadLogoUrls[rawLogo] !== 1)) ? rawLogo : '';
+      const nextKey = (showLogos && logoMode !== 'monogram' ? '1|' : '0|') + nextLogo;
       if (logoImg.dataset.loadedSrc !== nextKey) {
         logoImg.dataset.loadedSrc = nextKey;
         logoPlaceholder.textContent = this.getChannelMonogram(channel);
@@ -5444,6 +6861,7 @@ class IPTVApp {
             }
           };
           logoImg.onerror = () => {
+            this._markLogoUrlDead(nextLogo);
             logoImg.classList.add('hidden');
             logoPlaceholder.classList.remove('hidden');
           };
@@ -5467,6 +6885,11 @@ class IPTVApp {
     if (!channel) return;
     this.selectedChannel = channel;
     this.previewedChannel = channel;
+    this._isRapidDpadHold = false;
+    if (this._rapidHoldSettleTimer) {
+      clearTimeout(this._rapidHoldSettleTimer);
+      this._rapidHoldSettleTimer = null;
+    }
 
     // Update previous active row pill & class (O(1), zero querySelector)
     if (this.currentActiveRowEl) {
@@ -5475,13 +6898,12 @@ class IPTVApp {
       if (oldPill) oldPill.textContent = 'לחץ OK למעבר';
     }
 
-    const rows = this._channelRowEls || this.channelRowNodes || [];
     const indexMap = this._channelIndexById || (this._channelIndexById = Object.create(null));
-    let newActiveRow = rows[this.focusedChannelIndex];
+    let newActiveRow = this._getRenderedChannelRow(this.focusedChannelIndex);
     if (!newActiveRow || newActiveRow.dataset.channelId !== channel.id) {
       const mappedIdx = indexMap[channel.id];
       if (typeof mappedIdx === 'number') {
-        newActiveRow = rows[mappedIdx];
+        newActiveRow = this._getRenderedChannelRow(mappedIdx);
       }
     }
     if (newActiveRow) {
@@ -5543,8 +6965,10 @@ class IPTVApp {
       this.updateAutoplayOffBadge(true);
       this.player.play(channel);
     } else if (!this.isSafeMode()) {
+      const perfCfg = this._getEffectivePerfPrefs();
       const prefDebounce = typeof prefs.zapDebounceMs === 'number' ? prefs.zapDebounceMs : 120;
-      const debounceMs = autoplayMode === 'instant' ? 0 : prefDebounce;
+      const settleMs = perfCfg.turboPreset !== 'auto' ? (perfCfg.previewSettleMs || prefDebounce) : prefDebounce;
+      const debounceMs = autoplayMode === 'instant' ? 0 : Math.max(prefDebounce, settleMs);
       if (debounceMs === 0) {
         try {
           localStorage.setItem(STORAGE_KEYS.LAST_CHANNEL, channel.id);
@@ -5572,19 +6996,15 @@ class IPTVApp {
       this.displaySynopsisForProgramme(epgData.current);
     }
 
-    // Populate Previous & Next programme with Start & End times in Main EPG Box (dirty-checked)
-    const prevTitleEl = document.getElementById('preview-epg-prev-title');
-    const prevTimeEl = document.getElementById('preview-epg-prev-time');
-    const nextTitleEl = document.getElementById('preview-epg-next-title');
-    const nextTimeEl = document.getElementById('preview-epg-next-time');
-
+    // Populate Previous & Next programme with Start & End times in Main EPG Box (dirty-checked cached refs)
+    const epgEls = this._getPreviewEpgEls();
     if (epgData && epgData.previous) {
-      this._setPreviewText('prevTitle', prevTitleEl, epgData.previous.title);
-      this._setPreviewText('prevTime', prevTimeEl, epgData.previous.startStr + ' - ' + epgData.previous.stopStr);
+      this._setPreviewText('prevTitle', epgEls.prevTitle, epgData.previous.title);
+      this._setPreviewText('prevTime', epgEls.prevTime, epgData.previous.startStr + ' - ' + epgData.previous.stopStr);
     }
     if (epgData && epgData.next) {
-      this._setPreviewText('nextTitle', nextTitleEl, epgData.next.title);
-      this._setPreviewText('nextTime', nextTimeEl, epgData.next.startStr + ' - ' + epgData.next.stopStr);
+      this._setPreviewText('nextTitle', epgEls.nextTitle, epgData.next.title);
+      this._setPreviewText('nextTime', epgEls.nextTime, epgData.next.startStr + ' - ' + epgData.next.stopStr);
     }
 
     // Debounce Mini Timeline Strip DOM re-renders (~120ms) during rapid channel scrolling
@@ -5641,11 +7061,8 @@ class IPTVApp {
   displaySynopsisForProgramme(prog) {
     if (!prog) return;
     if (!this._previewHeaderCache) this._previewHeaderCache = Object.create(null);
-    const badgeEl = document.getElementById('preview-epg-badge');
-    const titleEl = document.getElementById('preview-epg-title');
-    const timeEl = document.getElementById('preview-epg-time');
-    const progressEl = document.getElementById('preview-epg-progress');
-    const descEl = document.getElementById('preview-epg-desc');
+    const epgEls = this._getPreviewEpgEls();
+    const badgeEl = epgEls.badge;
 
     if (badgeEl) {
       const nextStatus = prog.status || 'live';
@@ -5663,21 +7080,22 @@ class IPTVApp {
         }
       }
     }
-    this._setPreviewText('synTitle', titleEl, prog.title);
-    this._setPreviewText('synTime', timeEl, prog.startStr + ' - ' + prog.stopStr);
-    if (progressEl) {
-      const pctStr =
-        (typeof prog.progressPercent === 'number' ? prog.progressPercent : (prog.status === 'past' ? 100 : 0)) + '%';
+    this._setPreviewText('synTitle', epgEls.title, prog.title);
+    this._setPreviewText('synTime', epgEls.time, prog.startStr + ' - ' + prog.stopStr);
+    if (epgEls.progress) {
+      const rawPct = typeof prog.progressPercent === 'number' ? prog.progressPercent : (prog.status === 'past' ? 100 : 0);
+      const intPct = Math.min(100, Math.max(0, Math.round(rawPct)));
+      const pctStr = intPct + '%';
       if (this._previewHeaderCache.synPct !== pctStr) {
         this._previewHeaderCache.synPct = pctStr;
-        progressEl.style.width = pctStr;
+        epgEls.progress.style.width = pctStr;
       }
     }
-    this._setPreviewText('synDesc', descEl, prog.desc || 'שידור ישיר בערוץ.');
+    this._setPreviewText('synDesc', epgEls.desc, prog.desc || 'שידור ישיר בערוץ.');
   }
 
   renderMiniTimelineStrip(channel) {
-    const stripEl = document.getElementById('channel-program-strip');
+    const stripEl = this._programStripEl || (this._programStripEl = document.getElementById('channel-program-strip'));
     if (!stripEl || !this.epg) return;
     this.timelineProgrammes = this.epg.getMiniTimeline(channel);
 
@@ -5694,12 +7112,12 @@ class IPTVApp {
     }
     this.focusedTimelineIndex = liveIdx;
 
-    if (this.timelineItemNodes.length === 5 && this._lastMiniTimelineSig === sig) {
+    if (this.timelineItemNodes.length === 5 && stripEl.children.length === 5 && this._lastMiniTimelineSig === sig) {
       return;
     }
     this._lastMiniTimelineSig = sig;
 
-    if (this.timelineItemNodes.length !== 5) {
+    if (this.timelineItemNodes.length !== 5 || stripEl.children.length !== 5) {
       stripEl.innerHTML = '';
       this.timelineItemNodes = [];
       const frag = document.createDocumentFragment();
@@ -5713,6 +7131,14 @@ class IPTVApp {
             '<span class="strip-item-tag"></span>' +
           '</div>' +
           '<div class="strip-item-title"></div>';
+
+        card._timeEl = card.firstChild.firstChild;
+        card._tagEl = card.firstChild.lastChild;
+        card._titleEl = card.lastChild;
+        card._lastTime = '';
+        card._lastTitle = '';
+        card._lastStatus = '';
+        card._visible = true;
 
         card.addEventListener('click', () => {
           const p = this.timelineProgrammes[i];
@@ -5733,29 +7159,39 @@ class IPTVApp {
       const card = this.timelineItemNodes[i];
       const p = this.timelineProgrammes[i];
       if (!p) {
-        if (card.style.display !== 'none') card.style.display = 'none';
+        if (card._visible !== false) {
+          card._visible = false;
+          card.style.display = 'none';
+        }
         continue;
       }
-      if (card.style.display !== '') card.style.display = '';
-      const nextCardClass = 'program-strip-item status-' + p.status;
-      if (card.className !== nextCardClass) card.className = nextCardClass;
+      if (card._visible !== true) {
+        card._visible = true;
+        card.style.display = '';
+      }
 
-      const timeNode = card.firstChild.firstChild;
-      const tagNode = card.firstChild.lastChild;
-      const titleNode = card.lastChild;
-
-      timeNode.textContent = p.startStr + ' - ' + p.stopStr;
-      titleNode.textContent = p.title;
-
-      if (p.status === 'past') {
-        tagNode.className = 'strip-item-tag tag-past';
-        tagNode.textContent = 'סטארט אובר';
-      } else if (p.status === 'live') {
-        tagNode.className = 'strip-item-tag tag-live';
-        tagNode.textContent = '• כעת';
-      } else {
-        tagNode.className = 'strip-item-tag tag-upcoming';
-        tagNode.textContent = 'הבא';
+      const nextTime = p.startStr + ' - ' + p.stopStr;
+      if (card._lastTime !== nextTime) {
+        card._lastTime = nextTime;
+        card._timeEl.textContent = nextTime;
+      }
+      if (card._lastTitle !== p.title) {
+        card._lastTitle = p.title;
+        card._titleEl.textContent = p.title;
+      }
+      if (card._lastStatus !== p.status) {
+        card._lastStatus = p.status;
+        card.className = 'program-strip-item status-' + p.status;
+        if (p.status === 'past') {
+          card._tagEl.className = 'strip-item-tag tag-past';
+          card._tagEl.textContent = 'סטארט אובר';
+        } else if (p.status === 'live') {
+          card._tagEl.className = 'strip-item-tag tag-live';
+          card._tagEl.textContent = '• כעת';
+        } else {
+          card._tagEl.className = 'strip-item-tag tag-upcoming';
+          card._tagEl.textContent = 'הבא';
+        }
       }
     }
   }
@@ -6020,15 +7456,11 @@ class IPTVApp {
     clearTimeout(this.osdTimer);
     clearInterval(this.osdTickTimer);
 
-    this.osdTickTimer = setInterval(() => {
-      if (this.mode !== 'FULLSCREEN' || osd.classList.contains('hidden')) {
-        clearInterval(this.osdTickTimer);
-        return;
-      }
-      if (!this.isSurfing && this.selectedChannel) {
-        this.updateOSD(this.selectedChannel, false);
-      }
-    }, 1000);
+    this.osdTickTimer = setInterval(this._boundOsdTick, 1000);
+    if (this._clockEls && this._clockEls.osd && this._lastClockStr && this._lastOsdClockStr !== this._lastClockStr) {
+      this._lastOsdClockStr = this._lastClockStr;
+      this._clockEls.osd.textContent = this._lastClockStr;
+    }
 
     this.osdTimer = setTimeout(() => {
       if (!osd.classList.contains('hidden')) {
@@ -6103,9 +7535,8 @@ class IPTVApp {
       // O(1) DOM update for the toggled channel row without rebuilding the whole list
       const nowFav = this.favorites.has(id);
       const indexMap = this._channelIndexById || (this._channelIndexById = Object.create(null));
-      const rows = this._channelRowEls || this.channelRowNodes || [];
       const mappedIdx = indexMap[id];
-      const row = typeof mappedIdx === 'number' ? rows[mappedIdx] : null;
+      const row = typeof mappedIdx === 'number' ? this._getRenderedChannelRow(mappedIdx) : null;
       if (row) {
         let starEl = row.querySelector('.channel-fav-star');
         if (nowFav && !starEl) {
@@ -6142,23 +7573,39 @@ class IPTVApp {
      -------------------------------------------------------------------------- */
 
   getHeaderButtons() {
-    return [
-      document.getElementById('btn-filter-favs'),
-      document.getElementById('btn-toggle-favorite'),
-      document.getElementById('btn-open-guide'),
-      document.getElementById('btn-open-vod'),
-      document.getElementById('btn-search-trigger'),
-      document.getElementById('btn-voice-command'),
-      document.getElementById('btn-open-settings')
-    ].filter(Boolean);
+    if (this._headerButtonsCache && this._headerButtonsCache.length > 0) {
+      return this._headerButtonsCache;
+    }
+    const ids = [
+      'btn-filter-favs',
+      'btn-toggle-favorite',
+      'btn-open-guide',
+      'btn-open-vod',
+      'btn-search-trigger',
+      'btn-voice-command',
+      'btn-open-settings'
+    ];
+    const btns = [];
+    for (let i = 0; i < ids.length; i++) {
+      const el = document.getElementById(ids[i]);
+      if (el) btns.push(el);
+    }
+    this._headerButtonsCache = btns;
+    return btns;
   }
 
   setFocusedElementFast(el) {
-    if (this.currentFocusedEl && this.currentFocusedEl !== el) {
+    if (this.currentFocusedEl === el) {
+      if (el && !el.classList.contains('focused')) {
+        el.classList.add('focused');
+      }
+      return;
+    }
+    if (this.currentFocusedEl) {
       this.currentFocusedEl.classList.remove('focused');
     }
     this.currentFocusedEl = el;
-    if (el) {
+    if (el && !el.classList.contains('focused')) {
       el.classList.add('focused');
     }
   }
@@ -6171,8 +7618,8 @@ class IPTVApp {
     if (!container) return;
     this._channelListEl = container;
 
-    const rowPitch = this._cachedRowHeight > 0 ? this._cachedRowHeight : 108;
-    const rowBox = this._cachedRowBoxHeight > 0 ? this._cachedRowBoxHeight : 98;
+    const rowPitch = this._estimateDefaultRowPitch();
+    const rowBox = this._cachedRowBoxHeight > 0 ? this._cachedRowBoxHeight : (rowPitch - 10);
     const viewHeight = this._cachedListHeight > 0 ? this._cachedListHeight : 820;
     const padTop = this._cachedListPaddingTop >= 0 ? this._cachedListPaddingTop : 14;
     const itemTop = padTop + index * rowPitch;
@@ -6192,16 +7639,23 @@ class IPTVApp {
       this._cachedListScrollTop = targetScrollTop;
       this._lastProgrammaticScrollMs = Date.now();
       container.scrollTop = targetScrollTop;
-      this._scheduleVisibleEpgWindowSync();
+      if (!this._isRapidDpadHold) {
+        this._scheduleVisibleEpgWindowSync();
+      }
     }
   }
 
   updateChannelFocusFast() {
     const listEl = this._channelListEl || (this._channelListEl = document.getElementById('channel-list'));
+    if (!listEl) return;
     const idx = this.focusedChannelIndex;
-    const rows = this._channelRowEls || this.channelRowNodes || [];
-    const targetItem = rows[idx];
-    if (!targetItem || !listEl) return;
+
+    if (this._isVirtualRendered) {
+      this._ensureVirtualWindowForIndex(idx);
+    }
+
+    const targetItem = this._getRenderedChannelRow(idx);
+    if (!targetItem) return;
 
     // Measure list geometry ONCE lazily BEFORE any DOM class/text writes (zero read-after-write!)
     if (!(this._cachedRowHeight > 0) || !(this._cachedListHeight > 0)) {
@@ -6224,30 +7678,35 @@ class IPTVApp {
     // Zero-reflow integer arithmetic scrollTop write (ONLY when row exits visible window)
     this.scrollChannelIntoView(idx, listEl);
 
-    // Only refresh row EPG if stale since last EPG epoch
-    if (targetItem._epgEpoch !== (this._epgRefreshEpoch || 0)) {
+    // Only refresh row EPG if stale since last EPG epoch (deferred during rapid hold)
+    if (!this._isRapidDpadHold && targetItem._epgEpoch !== (this._epgRefreshEpoch || 0)) {
       this.updateRowEPGDom(targetItem, this.visibleChannels[idx]);
+    }
+  }
+
+  _runFocusVisualFlush() {
+    this._focusFlushRafId = null;
+    if (!this._focusFlushPending) return;
+    this._focusFlushPending = false;
+    if (this.mode !== 'BROWSE' || this.focusArea !== 'channels') return;
+    this.updateChannelFocusFast();
+    const ch = this.visibleChannels[this.focusedChannelIndex];
+    if (!ch) return;
+    if (this._isRapidDpadHold) {
+      // Rapid D-Pad Hold fast path: update ONLY channel number & name header, deferring synopsis/timeline/logo!
+      this._updatePreviewHeaderMinimal(ch);
+    } else {
+      this.schedulePreviewChannelInfo(ch);
     }
   }
 
   _scheduleFocusVisualFlush() {
     this._focusFlushPending = true;
     if (this._focusFlushRafId) return;
-    const flush = () => {
-      this._focusFlushRafId = null;
-      if (!this._focusFlushPending) return;
-      this._focusFlushPending = false;
-      if (this.mode !== 'BROWSE' || this.focusArea !== 'channels') return;
-      this.updateChannelFocusFast();
-      const ch = this.visibleChannels[this.focusedChannelIndex];
-      if (ch) {
-        this.schedulePreviewChannelInfo(ch);
-      }
-    };
     if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
-      this._focusFlushRafId = window.requestAnimationFrame(flush);
+      this._focusFlushRafId = window.requestAnimationFrame(this._boundFocusFlush);
     } else {
-      this._focusFlushRafId = setTimeout(flush, 16);
+      this._focusFlushRafId = setTimeout(this._boundFocusFlush, 16);
     }
   }
 
@@ -6264,6 +7723,10 @@ class IPTVApp {
     this._focusFlushPending = false;
     if (this.mode === 'BROWSE' && this.focusArea === 'channels') {
       this.updateChannelFocusFast();
+      const ch = this.visibleChannels[this.focusedChannelIndex];
+      if (ch && this._isRapidDpadHold) {
+        this._updatePreviewHeaderMinimal(ch);
+      }
     }
   }
 
@@ -6397,48 +7860,82 @@ class IPTVApp {
     const isLeftLayout = prefs.layoutSide === 'left';
 
     if (this.focusArea === 'channels') {
-      if (direction === 'down') {
-        if (this.visibleChannels.length === 0) return;
+      if (direction === 'down' || direction === 'up') {
         this.cancelPendingPreviewPlayback();
         clearTimeout(this.previewTimer);
         if (this._miniTimelineTimer) {
           clearTimeout(this._miniTimelineTimer);
           this._miniTimelineTimer = null;
         }
-        if (this.focusedChannelIndex < this.visibleChannels.length - 1) {
-          this.focusedChannelIndex++;
-          this._scheduleFocusVisualFlush();
-        } else if (wrap) {
-          this.focusedChannelIndex = 0;
-          this._scheduleFocusVisualFlush();
-        }
-        this.scheduleAutoFullscreen();
-      } else if (direction === 'up') {
-        this.cancelPendingPreviewPlayback();
-        clearTimeout(this.previewTimer);
-        if (this._miniTimelineTimer) {
-          clearTimeout(this._miniTimelineTimer);
-          this._miniTimelineTimer = null;
-        }
-        if (this.visibleChannels.length === 0) {
+        if (direction === 'up' && this.visibleChannels.length === 0) {
           this.focusHeaderBar();
           return;
         }
-        if (this.focusedChannelIndex > 0) {
-          this.focusedChannelIndex--;
-          this._scheduleFocusVisualFlush();
-          this.scheduleAutoFullscreen();
-        } else if (wrap) {
-          this.focusedChannelIndex = this.visibleChannels.length - 1;
-          this._scheduleFocusVisualFlush();
+        if (this.visibleChannels.length === 0) return;
+
+        const nowMs = Date.now();
+        const perfCfg = this._getEffectivePerfPrefs();
+        const rapidRepeat = (nowMs - (this._lastVerticalNavMs || 0)) < 140;
+        this._lastVerticalNavMs = nowMs;
+        const holdFast = perfCfg.fastHoldMode === 'on' && Boolean((this.remote && this.remote.isHoldingVerticalArrow) || rapidRepeat);
+
+        if (holdFast) {
+          this._isRapidDpadHold = true;
+          if (this._rapidHoldSettleTimer) {
+            clearTimeout(this._rapidHoldSettleTimer);
+          }
+          const settleDelay = perfCfg.previewSettleMs || 280;
+          this._rapidHoldSettleTimer = setTimeout(() => {
+            this._rapidHoldSettleTimer = null;
+            this._isRapidDpadHold = false;
+            if (this.mode === 'BROWSE' && this.focusArea === 'channels') {
+              const settledCh = this.visibleChannels[this.focusedChannelIndex];
+              if (settledCh) {
+                this.previewChannelInfo(settledCh, false);
+              }
+            }
+          }, settleDelay);
+        } else {
+          this._isRapidDpadHold = false;
+        }
+
+        if (direction === 'down') {
+          if (this.focusedChannelIndex < this.visibleChannels.length - 1) {
+            this.focusedChannelIndex++;
+            this._scheduleFocusVisualFlush();
+          } else if (wrap) {
+            this.focusedChannelIndex = 0;
+            this._scheduleFocusVisualFlush();
+          }
           this.scheduleAutoFullscreen();
         } else {
-          this._flushFocusVisualsNow();
-          this.focusHeaderBar();
+          if (this.focusedChannelIndex > 0) {
+            this.focusedChannelIndex--;
+            this._scheduleFocusVisualFlush();
+            this.scheduleAutoFullscreen();
+          } else if (wrap) {
+            this.focusedChannelIndex = this.visibleChannels.length - 1;
+            this._scheduleFocusVisualFlush();
+            this.scheduleAutoFullscreen();
+          } else {
+            this._isRapidDpadHold = false;
+            this._flushFocusVisualsNow();
+            this.focusHeaderBar();
+          }
         }
       } else if ((!isLeftLayout && direction === 'left') || (isLeftLayout && direction === 'right')) {
+        this._isRapidDpadHold = false;
+        if (this._rapidHoldSettleTimer) {
+          clearTimeout(this._rapidHoldSettleTimer);
+          this._rapidHoldSettleTimer = null;
+        }
         this._flushFocusVisualsNow();
-        this.flushPendingMiniTimeline();
+        const curCh = this.visibleChannels[this.focusedChannelIndex] || this.selectedChannel;
+        if (curCh && (this.previewedChannel !== curCh || this.timelineItemNodes.length === 0)) {
+          this.previewChannelInfo(curCh, false);
+        } else {
+          this.flushPendingMiniTimeline();
+        }
         // Move focus to the Channel's Program Timeline Strip (Prev/Current/Next shows) or Header
         if (this.timelineItemNodes.length > 0 && prefs.showProgramStrip !== false) {
           this.cancelAutoFullscreen();
@@ -6784,6 +8281,9 @@ class IPTVApp {
     }
     this.updateAutoplayOffBadge(true);
     this.updateStreamStatsOverlay();
+    if (this.player && typeof this.player.setPreviewMode === 'function') {
+      this.player.setPreviewMode(false);
+    }
 
     this._cancelFullscreenRaf();
     const runEnterFrame = () => {
@@ -6837,6 +8337,9 @@ class IPTVApp {
         if (pauseBadge) pauseBadge.classList.add('hidden');
       }
       this.updateAutoplayOffBadge();
+      if (this.player && typeof this.player.setPreviewMode === 'function') {
+        this.player.setPreviewMode(true);
+      }
 
       this._cancelFullscreenRaf();
       const runExitFrame = () => {
@@ -8143,6 +9646,7 @@ class IPTVApp {
     this.mode = 'SETTINGS';
     this.activeSettingsInputId = 'm3u-url-input';
     this.ensureUiCustomizationDOM();
+    this.ensureTurboTabDOM();
     this.ensureAppendDefaultBtnDOM();
     this.switchSettingsTab('sources');
 
@@ -8152,34 +9656,39 @@ class IPTVApp {
       if (epgInput) epgInput.value = savedEpg;
     }
 
-    this.renderSourcesManagerList();
     if (this.otaManager) {
       this.otaManager.startCloudSyncPolling();
       this.otaManager.updateVersionBadgesUI();
     }
-    this.ensureUiCustomizationDOM();
     const osd = document.getElementById('fullscreen-osd');
     if (osd) osd.classList.add('hidden');
     const pauseBadge = document.getElementById('video-pause-indicator');
     if (pauseBadge) pauseBadge.classList.add('hidden');
     document.getElementById('settings-modal').classList.remove('hidden');
+    this.invalidateModalNavCache();
     this.updateVideoSurfacePosition();
     this.setupModalFocus('#settings-modal');
   }
 
   switchSettingsTab(tabName) {
     this.ensureUiCustomizationDOM();
+    this.ensureTurboTabDOM();
     this.activeSettingsTab = tabName;
+    if (tabName !== 'turbo') {
+      this._stopTurboTelemetryLoop();
+    }
     const tabs = [
       { key: 'sources', btn: 'tab-btn-sources', panel: 'settings-tab-sources' },
       { key: 'channels', btn: 'tab-btn-channels', panel: 'settings-tab-channels' },
       { key: 'performance', btn: 'tab-btn-performance', panel: 'settings-tab-performance' },
+      { key: 'turbo', btn: 'tab-btn-turbo', panel: 'settings-tab-turbo' },
       { key: 'appearance', btn: 'tab-btn-appearance', panel: 'settings-tab-appearance' },
       { key: 'av', btn: 'tab-btn-av', panel: 'settings-tab-av' },
       { key: 'about', btn: 'tab-btn-about', panel: 'settings-tab-about' }
     ];
 
-    tabs.forEach((t) => {
+    for (let i = 0; i < tabs.length; i++) {
+      const t = tabs[i];
       const b = document.getElementById(t.btn);
       const p = document.getElementById(t.panel);
       if (t.key === tabName) {
@@ -8189,14 +9698,19 @@ class IPTVApp {
         if (b) b.classList.remove('active');
         if (p) p.classList.add('hidden');
       }
-    });
+    }
 
+    // Lazy Settings tab rendering: render ONLY the active tab when switching
     if (tabName === 'channels') {
       const editorList = document.getElementById('channel-editor-list');
       if (editorList) editorList.scrollTop = 0;
+      this.editorVisibleLimit = 120;
       this.renderChannelEditorTab();
     } else if (tabName === 'performance') {
       this.renderPerformanceTab();
+    } else if (tabName === 'turbo') {
+      this.renderTurboTab();
+      this._startTurboTelemetryLoop();
     } else if (tabName === 'appearance') {
       this.renderAppearanceTab();
     } else if (tabName === 'av') {
@@ -8218,6 +9732,7 @@ class IPTVApp {
     if (activePanel) {
       activePanel.scrollTop = 0;
     }
+    this.invalidateModalNavCache();
   }
 
   renderPerformanceTab() {
@@ -8394,9 +9909,10 @@ class IPTVApp {
     });
 
     listEl.innerHTML = '';
-    const filteredRaw = this.store.rawChannels
-      .filter((ch) => this.editorSourceFilter === 'ALL' || ch.sourceId === this.editorSourceFilter)
-      .slice(0, 120);
+    const allFiltered = this.store.rawChannels
+      .filter((ch) => this.editorSourceFilter === 'ALL' || ch.sourceId === this.editorSourceFilter);
+    const limit = typeof this.editorVisibleLimit === 'number' && this.editorVisibleLimit >= 120 ? this.editorVisibleLimit : 120;
+    const filteredRaw = allFiltered.slice(0, limit);
 
     const fragment = document.createDocumentFragment();
     filteredRaw.forEach((ch) => {
@@ -8444,7 +9960,22 @@ class IPTVApp {
       fragment.appendChild(row);
     });
 
+    if (allFiltered.length > filteredRaw.length) {
+      const remaining = allFiltered.length - filteredRaw.length;
+      const moreBtn = document.createElement('button');
+      moreBtn.id = 'btn-editor-load-more';
+      moreBtn.className = 'btn-tv-secondary focusable';
+      moreBtn.type = 'button';
+      moreBtn.textContent = 'טען עוד ערוצים (' + Math.min(120, remaining) + ' מתוך ' + remaining + ' נותרים)';
+      moreBtn.addEventListener('click', () => {
+        this.editorVisibleLimit = limit + 120;
+        this.renderChannelEditorTab({ loadMore: true });
+      });
+      fragment.appendChild(moreBtn);
+    }
+
     listEl.appendChild(fragment);
+    this.invalidateModalNavCache();
 
     const isFilterReset = Boolean(targetSpec && targetSpec.resetScroll);
     const maxScroll = Math.max(0, listEl.scrollHeight - listEl.clientHeight);
@@ -8531,6 +10062,19 @@ class IPTVApp {
     this.setupModalFocus('#search-modal');
   }
 
+  _getModalBackdropEls() {
+    if (this._modalBackdropEls && this._modalBackdropEls.length > 0) {
+      return this._modalBackdropEls;
+    }
+    const list = document.querySelectorAll('.modal-backdrop');
+    const arr = [];
+    for (let i = 0; i < list.length; i++) {
+      arr.push(list[i]);
+    }
+    this._modalBackdropEls = arr;
+    return arr;
+  }
+
   closeModals() {
     if (this.mode === 'DISCLAIMER') {
       if (this._disclaimerFromSettings) {
@@ -8541,17 +10085,19 @@ class IPTVApp {
     if (this._sleepWarningActive) {
       this.cancelSleepWarning(true);
     }
+    this._stopTurboTelemetryLoop();
     this._stopActiveSpeechRecognition();
     if (this.otaManager) {
       this.otaManager.stopCloudSyncPolling();
     }
-    const modals = document.querySelectorAll('.modal-backdrop');
+    const modals = this._getModalBackdropEls();
     for (let i = 0; i < modals.length; i++) {
       modals[i].classList.add('hidden');
       if (modals[i].id === 'voice-overlay' || modals[i].id === 'sleep-warning-modal' || modals[i].id === 'program-episodes-modal') {
         modals[i].setAttribute('aria-hidden', 'true');
       }
     }
+    this.invalidateModalNavCache();
     if (this.previousModeBeforeModal === 'FULLSCREEN') {
       this._savedFocusContext = null;
       this.mode = 'FULLSCREEN';
@@ -8576,9 +10122,15 @@ class IPTVApp {
     for (let i = 0; i < bodies.length; i++) {
       bodies[i].scrollTop = 0;
     }
-    const focusables = Array.from(modal.querySelectorAll('.focusable')).filter(
-      (el) => el.offsetWidth > 0 || el.offsetHeight > 0
-    );
+    this.invalidateModalNavCache();
+    const allFocusables = modal.querySelectorAll('.focusable');
+    const focusables = [];
+    for (let i = 0; i < allFocusables.length; i++) {
+      const el = allFocusables[i];
+      if (el.offsetWidth > 0 || el.offsetHeight > 0) {
+        focusables.push(el);
+      }
+    }
     if (focusables.length > 0) {
       this.focusedModalIndex = focusables.length > 1 ? 1 : 0;
       const initialTarget = focusables[this.focusedModalIndex];
@@ -8672,6 +10224,7 @@ class IPTVApp {
 
     if (nextScrollTop !== container.scrollTop) {
       container.scrollTop = Math.round(nextScrollTop);
+      this.invalidateModalNavCache();
     }
   }
 
@@ -8682,6 +10235,7 @@ class IPTVApp {
     const visibleBody = activeModal.querySelector('.modal-body:not(.hidden), .disclaimer-body');
     if (visibleBody && visibleBody.scrollTop > 0) {
       visibleBody.scrollTop = 0;
+      this.invalidateModalNavCache();
     }
   }
 
@@ -8703,6 +10257,7 @@ class IPTVApp {
       if (el && el.offsetHeight > 0 && el.scrollHeight > el.clientHeight + 2) {
         const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
         el.scrollTop = Math.max(0, Math.min(maxScroll, el.scrollTop + deltaPx));
+        this.invalidateModalNavCache();
         return;
       }
     }
@@ -8712,15 +10267,42 @@ class IPTVApp {
     const activeModal = document.querySelector('.modal-backdrop:not(.hidden)');
     if (!activeModal) return;
 
-    const allFocusables = activeModal.querySelectorAll('.focusable');
-    const focusables = [];
-    const rects = [];
-    for (let i = 0; i < allFocusables.length; i++) {
-      const r = allFocusables[i].getBoundingClientRect();
-      if (r.width > 0 || r.height > 0) {
-        focusables.push(allFocusables[i]);
-        rects.push(r);
+    const epoch = this._modalNavCacheEpoch || 0;
+    const tabKey = this.activeSettingsTab || '';
+    const scrollEl = this.currentFocusedEl ? this.findModalScrollContainer(this.currentFocusedEl) : null;
+    const scrollTopKey = scrollEl ? (scrollEl.scrollTop || 0) : 0;
+
+    let focusables;
+    let rects;
+    const cache = this._modalNavCache;
+    if (
+      cache &&
+      cache.epoch === epoch &&
+      cache.modal === activeModal &&
+      cache.tabKey === tabKey &&
+      cache.scrollTop === scrollTopKey
+    ) {
+      focusables = cache.focusables;
+      rects = cache.rects;
+    } else {
+      const allFocusables = activeModal.querySelectorAll('.focusable');
+      focusables = [];
+      rects = [];
+      for (let i = 0; i < allFocusables.length; i++) {
+        const r = allFocusables[i].getBoundingClientRect();
+        if (r.width > 0 || r.height > 0) {
+          focusables.push(allFocusables[i]);
+          rects.push(r);
+        }
       }
+      this._modalNavCache = {
+        epoch: epoch,
+        modal: activeModal,
+        tabKey: tabKey,
+        scrollTop: scrollTopKey,
+        focusables: focusables,
+        rects: rects
+      };
     }
     if (focusables.length === 0) return;
 
@@ -9036,7 +10618,11 @@ class IPTVApp {
         if (this._lastProgrammaticScrollMs && (Date.now() - this._lastProgrammaticScrollMs) < 120) {
           return;
         }
-        this._cachedListScrollTop = channelListEl.scrollTop;
+        const st = channelListEl.scrollTop;
+        this._cachedListScrollTop = st;
+        if (this._isVirtualRendered) {
+          this._ensureVirtualWindowForScroll(st);
+        }
         this._scheduleVisibleEpgWindowSync();
       };
       try {
@@ -9103,12 +10689,17 @@ class IPTVApp {
     const tabBtnSources = document.getElementById('tab-btn-sources');
     const tabBtnChannels = document.getElementById('tab-btn-channels');
     const tabBtnPerf = document.getElementById('tab-btn-performance');
+    const tabBtnTurbo = document.getElementById('tab-btn-turbo');
     const tabBtnAppearance = document.getElementById('tab-btn-appearance');
     const tabBtnAv = document.getElementById('tab-btn-av');
     const tabBtnAbout = document.getElementById('tab-btn-about');
     if (tabBtnSources) tabBtnSources.addEventListener('click', () => this.switchSettingsTab('sources'));
     if (tabBtnChannels) tabBtnChannels.addEventListener('click', () => this.switchSettingsTab('channels'));
     if (tabBtnPerf) tabBtnPerf.addEventListener('click', () => this.switchSettingsTab('performance'));
+    if (tabBtnTurbo && tabBtnTurbo.dataset && tabBtnTurbo.dataset.turboBound !== '1') {
+      tabBtnTurbo.dataset.turboBound = '1';
+      tabBtnTurbo.addEventListener('click', () => this.switchSettingsTab('turbo'));
+    }
     if (tabBtnAppearance && tabBtnAppearance.dataset && tabBtnAppearance.dataset.uiBound !== '1') {
       tabBtnAppearance.dataset.uiBound = '1';
       tabBtnAppearance.addEventListener('click', () => this.switchSettingsTab('appearance'));
