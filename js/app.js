@@ -177,6 +177,14 @@ class IPTVApp {
     this.parser = new M3UParser();
     this.store = new LineupStore(this.parser);
     this.epg = new EPGService();
+    if (this.epg && typeof this.epg.onUpdate === 'function') {
+      this._epgUpdateUnsub = this.epg.onUpdate(() => {
+        this.refreshVisibleEPGLabels();
+      });
+    } else if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      this._boundEpgUpdated = () => this.refreshVisibleEPGLabels();
+      window.addEventListener('epg:updated', this._boundEpgUpdated);
+    }
     this.player = null;
     this.remote = null;
     this.otaManager = null;
@@ -6722,6 +6730,15 @@ class IPTVApp {
     const previewCh = visible[this.focusedChannelIndex] || this.selectedChannel;
     if (previewCh && !this._isRapidDpadHold) {
       this.updateEPGUI(previewCh, false);
+    }
+    if (
+      this.mode === 'FULLSCREEN' &&
+      this.isOsdVisible() &&
+      !this.isSurfing &&
+      !this._osdZappingProgram &&
+      this.selectedChannel
+    ) {
+      this.updateOSD(this.selectedChannel, false);
     }
   }
 
