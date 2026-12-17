@@ -7153,6 +7153,15 @@ class IPTVApp {
     return dd + '/' + mm + ' • ';
   }
 
+  _formatProgTimeRange(prog) {
+    if (!prog) return '';
+    const pStart = typeof prog.startMs === 'number' ? prog.startMs : prog.start;
+    const pStop = typeof prog.stopMs === 'number' ? prog.stopMs : prog.stop;
+    const startStr = prog.startStr || (this.epg && pStart ? this.epg.formatTime(pStart) : '--:--');
+    const stopStr = prog.stopStr || (this.epg && pStop ? this.epg.formatTime(pStop) : '--:--');
+    return startStr + ' - ' + stopStr;
+  }
+
   _zapOsdProgram(step) {
     const targetCh = (this.isSurfing && this.visibleChannels[this.surfingIndex])
       ? this.visibleChannels[this.surfingIndex]
@@ -7432,17 +7441,9 @@ class IPTVApp {
 
     if (schedSource) {
       this._setOsdText('prevTitle', els.prevTitle, schedSource.previous ? schedSource.previous.title : 'שידור קודם');
-      this._setOsdText(
-        'prevTime',
-        els.prevTime,
-        schedSource.previous ? schedSource.previous.startStr + ' - ' + schedSource.previous.stopStr : ''
-      );
+      this._setOsdText('prevTime', els.prevTime, this._formatProgTimeRange(schedSource.previous));
       this._setOsdText('nextTitle', els.nextTitle, schedSource.next ? schedSource.next.title : 'שידור המשך');
-      this._setOsdText(
-        'nextTime',
-        els.nextTime,
-        schedSource.next ? schedSource.next.startStr + ' - ' + schedSource.next.stopStr : ''
-      );
+      this._setOsdText('nextTime', els.nextTime, this._formatProgTimeRange(schedSource.next));
     }
 
     const showPrompt = Boolean(isSurfing || zappedProg);
@@ -8076,7 +8077,7 @@ class IPTVApp {
           : this.selectedChannel;
         const pStart = typeof zappedProg.startMs === 'number' ? zappedProg.startMs : zappedProg.start;
         if (pStart > Date.now()) {
-          this.showToast('תוכנית עתידית (' + zappedProg.startStr + ' - ' + zappedProg.stopStr + '): ' + zappedProg.title);
+          this.showToast('תוכנית עתידית (' + this._formatProgTimeRange(zappedProg) + '): ' + zappedProg.title);
           this.showOSD(Math.max(8000, this.getOsdTimeoutMs()));
           return;
         }
