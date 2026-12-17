@@ -19,15 +19,22 @@ const VOD_QUOTES_RE = /["'\u05F3\u05F4\u2018\u2019\u201C\u201D׳״]/g;
 const VOD_SEP_RE = /[^a-z0-9\u0590-\u05fe\s]+/g;
 const VOD_WS_RE = /\s+/g;
 const CDATA_RE = /<!\[CDATA\[([\s\S]*?)\]\]>/g;
-const XML_ENTITY_RE = /&(?:(quot|apos|lt|gt|amp|#39)|#(\d+)|#x([0-9a-fA-F]+));/g;
+const XML_ENTITY_RE = /&(?:(quot|apos|lt|gt|amp|#39|nbsp|mdash|ndash|hellip)|#(\d+)|#x([0-9a-fA-F]+));/g;
 const XML_ENTITY_MAP = {
   quot: '"',
   apos: "'",
   '#39': "'",
   lt: '<',
   gt: '>',
-  amp: '&'
+  amp: '&',
+  nbsp: ' ',
+  mdash: '—',
+  ndash: '–',
+  hellip: '…'
 };
+const XML_BR_RE = /<br\s*\/?>|<\/p>/gi;
+const XML_TAG_RE = /<[^>]+>/g;
+const XML_WS_RE = /[\r\n\t]+|\s{2,}/g;
 
 const CHANNEL_SYNONYMS = {
   'כאן11': 'kan11',
@@ -157,9 +164,12 @@ class EPGService {
     this._retryAttempt = 0;
     this._watchdogTimer = null;
     this._lastDayKey = this._getLocalDayKey(Date.now());
+    this._lastWatchdogCheckMs = Date.now();
     this._lastAutoHealTriggerMs = 0;
     this._lastLoadParams = null;
     this._onlineListenerBound = null;
+    this._visibilityListenerBound = null;
+    this._pageshowListenerBound = null;
     this.FETCH_TIMEOUT_MS = 20000;
     this.RETRY_BACKOFF_MS = [15000, 30000, 60000, 120000, 300000];
     this.MAX_RETRY_BACKOFF_MS = 600000;
@@ -515,6 +525,20 @@ class EPGService {
       };
       window.addEventListener('online', this._onlineListenerBound);
     }
+    if (!this._visibilityListenerBound && typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      this._visibilityListenerBound = () => {
+        if (document.visibilityState === 'visible') {
+          this._checkFreshnessAndRollover();
+        }
+      };
+      document.addEventListener('visibilitychange', this._visibilityListenerBound);
+    }
+    if (!this._pageshowListenerBound && typeof window.addEventListener === 'function') {
+      this._pageshowListenerBound = () => {
+        this._checkFreshnessAndRollover();
+      };
+      window.addEventListener('pageshow', this._pageshowListenerBound);
+    }
     if (this._watchdogTimer) return;
     this._watchdogTimer = setInterval(() => {
       this._checkFreshnessAndRollover();
@@ -523,14 +547,18 @@ class EPGService {
 
   _checkFreshnessAndRollover() {
     const nowMs = Date.now();
+    const prevCheckMs = typeof this._lastWatchdogCheckMs === 'number' ? this._lastWatchdogCheckMs : nowMs;
+    this._lastWatchdogCheckMs = nowMs;
+    const clockJumped = nowMs - prevCheckMs > 180000 || nowMs < prevCheckMs - 30000;
+
     const curDayKey = this._getLocalDayKey(nowMs);
     const dayRolledOver = this._lastDayKey && curDayKey !== this._lastDayKey;
-    if (dayRolledOver) {
+    if (dayRolledOver || clockJumped) {
       this._lastDayKey = curDayKey;
       this._ensureRuntimeCaches();
       this._invalidateQueryCaches();
       if (this._syntheticScheduleCache) this._syntheticScheduleCache.clear();
-      this._notifyUpdate({ reason: 'day-rollover' });
+      this._notifyUpdate({ reason: dayRolledOver ? 'day-rollover' : 'wake-recovery' });
     }
 
     if (this.isLoading || !this._lastLoadParams) return;
@@ -540,8 +568,8 @@ class EPGService {
     const ageMs = this.lastUpdatedMs > 0 ? nowMs - this.lastUpdatedMs : Infinity;
     const isStale = ageMs < 0 || ageMs >= refreshHours * 3600000 || !this.hasLiveCoverage(nowMs);
 
-    if ((dayRolledOver || isStale) && nowMs - (this._lastAutoHealTriggerMs || 0) >= 60000) {
-      this._triggerAutoHeal(dayRolledOver ? 'day-rollover' : 'ttl-stale');
+    if ((dayRolledOver || clockJumped || isStale) && nowMs - (this._lastAutoHealTriggerMs || 0) >= 60000) {
+      this._triggerAutoHeal(dayRolledOver ? 'day-rollover' : (clockJumped ? 'wake-recovery' : 'ttl-stale'));
     }
   }
 
@@ -563,6 +591,14 @@ class EPGService {
       window.removeEventListener('online', this._onlineListenerBound);
       this._onlineListenerBound = null;
     }
+    if (typeof document !== 'undefined' && this._visibilityListenerBound && typeof document.removeEventListener === 'function') {
+      document.removeEventListener('visibilitychange', this._visibilityListenerBound);
+      this._visibilityListenerBound = null;
+    }
+    if (typeof window !== 'undefined' && this._pageshowListenerBound && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('pageshow', this._pageshowListenerBound);
+      this._pageshowListenerBound = null;
+    }
     this._abortActiveFetch();
     if (this._updateListeners) this._updateListeners.clear();
   }
@@ -570,12 +606,17 @@ class EPGService {
   hasLiveCoverage(nowMs) {
     const refMs = typeof nowMs === 'number' && isFinite(nowMs) ? nowMs : Date.now();
     const maxStartMs = refMs + 6 * 3600000;
+    const minSearchMs = refMs - 6 * 3600000;
     let found = false;
     this.programmesByChannel.forEach((list, chId) => {
-      if (found || !chId || chId.indexOf('gen_') === 0 || !Array.isArray(list)) return;
-      for (let i = 0; i < list.length; i++) {
+      if (found || !chId || chId.indexOf('gen_') === 0 || !Array.isArray(list) || list.length === 0) return;
+      const lb = this._findLowerBoundStartMs(list, minSearchMs);
+      const startIdx = lb > 0 ? lb - 1 : 0;
+      for (let i = startIdx; i < list.length; i++) {
         const p = list[i];
-        if (p && p.startMs <= maxStartMs && p.stopMs > refMs) {
+        if (!p) continue;
+        if (p.startMs > maxStartMs) break;
+        if (p.stopMs > refMs) {
           found = true;
           return;
         }
@@ -642,10 +683,12 @@ class EPGService {
           if (p.e > latestStopMs) latestStopMs = p.e;
           progs.push({
             id: chId + '_' + p.s,
-            title: this._internTitle(p.t),
-            desc: p.d || '',
+            title: this._internTitle(this.decodeXmlEntities(p.t || '')),
+            desc: p.d ? this.decodeXmlEntities(p.d) : '',
             startMs: p.s,
-            stopMs: p.e
+            stopMs: p.e,
+            startStr: this.formatTimeCached(p.s),
+            stopStr: this.formatTimeCached(p.e)
           });
         }
         if (progs.length === 0) continue;
@@ -1407,33 +1450,48 @@ class EPGService {
   }
 
   decodeXmlEntities(str) {
-    if (!str) return '';
+    if (!str || typeof str !== 'string') return '';
     let s = 0;
     let e = str.length;
     while (s < e && str.charCodeAt(s) <= 32) s++;
     while (e > s && str.charCodeAt(e - 1) <= 32) e--;
     if (s >= e) return '';
     const trimmed = (s === 0 && e === str.length) ? str : str.slice(s, e);
-    const ampIdx = trimmed.indexOf('&');
-    if (ampIdx === -1 && trimmed.indexOf('<') === -1) {
-      return trimmed;
+    const hasAmp = trimmed.indexOf('&') !== -1;
+    const hasLt = trimmed.indexOf('<') !== -1;
+    if (!hasAmp && !hasLt) {
+      return trimmed.indexOf('\n') === -1 && trimmed.indexOf('\r') === -1 && trimmed.indexOf('  ') === -1
+        ? trimmed
+        : trimmed.replace(XML_WS_RE, ' ').trim();
     }
     let out = trimmed;
     if (out.indexOf('<![CDATA[') !== -1) {
       out = out.replace(CDATA_RE, '$1');
     }
-    if (out.indexOf('&') !== -1) {
-      out = out.replace(XML_ENTITY_RE, (m, named, dec, hex) => {
-        if (named) return XML_ENTITY_MAP[named] || m;
-        const cp = dec ? parseInt(dec, 10) : (hex ? parseInt(hex, 16) : NaN);
-        if (!isFinite(cp) || cp <= 0 || cp > 0x10FFFF) return m;
-        if (cp > 0xFFFF && typeof String.fromCodePoint === 'function') {
-          return String.fromCodePoint(cp);
-        }
-        return String.fromCharCode(cp);
-      });
+    if (out.indexOf('<') !== -1) {
+      out = out.replace(XML_BR_RE, ' ').replace(XML_TAG_RE, ' ');
     }
-    return out;
+    const decodePass = (txt) => txt.replace(XML_ENTITY_RE, (m, named, dec, hex) => {
+      if (named) return XML_ENTITY_MAP[named] || m;
+      const cp = dec ? parseInt(dec, 10) : (hex ? parseInt(hex, 16) : NaN);
+      if (!isFinite(cp) || cp <= 0 || cp > 0x10FFFF) return m;
+      if (cp > 0xFFFF && typeof String.fromCodePoint === 'function') {
+        return String.fromCodePoint(cp);
+      }
+      return String.fromCharCode(cp);
+    });
+    if (out.indexOf('&') !== -1) {
+      out = decodePass(out);
+      // Handle double-encoded entities (e.g. &amp;quot; -> &quot; -> ")
+      if (out.indexOf('&') !== -1) {
+        out = decodePass(out);
+      }
+      // Strip HTML tags that were entity-encoded (e.g. &lt;br/&gt;)
+      if (out.indexOf('<') !== -1) {
+        out = out.replace(XML_BR_RE, ' ').replace(XML_TAG_RE, ' ');
+      }
+    }
+    return out.replace(XML_WS_RE, ' ').trim();
   }
 
   extractXmlAttr(attrs, attrName) {
@@ -1750,7 +1808,9 @@ class EPGService {
       id: channelId + '_' + startMs,
       title: title,
       startMs: startMs,
-      stopMs: stopMs
+      stopMs: stopMs,
+      startStr: this.formatTimeCached(startMs),
+      stopStr: this.formatTimeCached(stopMs)
     };
     if (desc) {
       rec.desc = desc;
@@ -2036,7 +2096,9 @@ class EPGService {
                 id: channelId + '_' + startMs,
                 title: title,
                 startMs: startMs,
-                stopMs: stopMs
+                stopMs: stopMs,
+                startStr: this.formatTimeCached(startMs),
+                stopStr: this.formatTimeCached(stopMs)
               };
               if (desc) {
                 rec.desc = desc;
@@ -2778,14 +2840,18 @@ class EPGService {
 
   _formatAdjacentItem(p) {
     if (!p) return null;
+    const startMs = typeof p.startMs === 'number' ? p.startMs : (p.start ? new Date(p.start).getTime() : NaN);
+    const stopMs = typeof p.stopMs === 'number' ? p.stopMs : (p.stop ? new Date(p.stop).getTime() : NaN);
+    const title = typeof p.title === 'string' ? p.title.trim() : '';
+    const desc = typeof p.desc === 'string' ? p.desc.trim() : '';
     return {
-      id: p.id,
-      title: p.title,
-      desc: p.desc || '',
-      startMs: p.startMs,
-      stopMs: p.stopMs,
-      startStr: this.formatTimeCached(p.startMs),
-      stopStr: this.formatTimeCached(p.stopMs)
+      id: p.id || (isFinite(startMs) ? 'prog_' + startMs : ''),
+      title: title || 'שידור חי',
+      desc: desc,
+      startMs: startMs,
+      stopMs: stopMs,
+      startStr: p.startStr || (isFinite(startMs) ? this.formatTimeCached(startMs) : ''),
+      stopStr: p.stopStr || (isFinite(stopMs) ? this.formatTimeCached(stopMs) : '')
     };
   }
 
@@ -2844,11 +2910,23 @@ class EPGService {
         : NaN;
 
     let idx = -1;
-    for (let i = 0; i < list.length; i++) {
-      const p = list[i];
-      if ((targetProg.id && p.id === targetProg.id) || (!isNaN(targetStartMs) && p.startMs === targetStartMs)) {
-        idx = i;
-        break;
+    if (!isNaN(targetStartMs)) {
+      const candIdx = this.findProgrammeIndexAt(list, targetStartMs + 1000);
+      if (candIdx !== -1) {
+        const cand = list[candIdx];
+        if ((targetProg.id && cand.id === targetProg.id) || cand.startMs === targetStartMs) {
+          idx = candIdx;
+        }
+      }
+    }
+
+    if (idx === -1) {
+      for (let i = 0; i < list.length; i++) {
+        const p = list[i];
+        if ((targetProg.id && p.id === targetProg.id) || (!isNaN(targetStartMs) && p.startMs === targetStartMs)) {
+          idx = i;
+          break;
+        }
       }
     }
 
@@ -2860,7 +2938,7 @@ class EPGService {
 
     return {
       previous: idx > 0 ? this._formatAdjacentItem(list[idx - 1]) : null,
-      current: targetProg,
+      current: this._formatAdjacentItem(list[idx] || targetProg),
       next: idx + 1 < list.length ? this._formatAdjacentItem(list[idx + 1]) : null
     };
   }
@@ -3023,7 +3101,9 @@ class EPGService {
           title: progInfo.title,
           desc: progInfo.desc,
           startMs: startMs,
-          stopMs: stopMs
+          stopMs: stopMs,
+          startStr: this.formatTimeCached(startMs),
+          stopStr: this.formatTimeCached(stopMs)
         });
       }
     }
