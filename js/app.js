@@ -98,8 +98,6 @@ const DEFAULT_UI_PREFS = {
 };
 
 const DEFAULT_AV_PREFS = {
-  audioNormMode: 'off',
-  audioVoiceBoost: false,
   audioZapFade: true,
   videoQualityMode: 'smart',
   streamLatencyMode: 'standard',
@@ -902,7 +900,6 @@ class IPTVApp {
       return out;
     }
     const enumMaps = {
-      audioNormMode: { off: 1, gentle: 1, broadcast: 1, night: 1 },
       videoQualityMode: { smart: 1, max: 1, hd1080: 1, hd720: 1 },
       streamLatencyMode: { standard: 1, low: 1 },
       memorySaverMode: { auto: 1, aggressive: 1, off: 1 },
@@ -1037,49 +1034,8 @@ class IPTVApp {
   }
 
   setChannelTrimPref(trimDb, silent) {
-    const ch = this.selectedChannel || this.previewedChannel || (this.player && this.player.currentChannel);
-    if (!ch) {
-      if (!silent) this.showToast('יש לבחור ערוץ פעיל לכיוון עוצמת השמע');
-      return;
-    }
-    const val = parseInt(trimDb, 10);
-    if (isNaN(val)) return;
-    if (this.player && typeof this.player.setChannelVolumeTrim === 'function') {
-      this.player.setChannelVolumeTrim(ch.id, val);
-    } else {
-      try {
-        const raw = localStorage.getItem('zenplay_channel_loudness_v1');
-        const parsed = raw ? JSON.parse(raw) : { trim: {}, learned: {} };
-        if (!parsed.trim || typeof parsed.trim !== 'object') parsed.trim = {};
-        if (!parsed.learned || typeof parsed.learned !== 'object') parsed.learned = {};
-        parsed.trim[ch.id] = val;
-        localStorage.setItem('zenplay_channel_loudness_v1', JSON.stringify(parsed));
-      } catch (e) {}
-    }
-    this.renderAvTab();
-    if (this.mode === 'FULLSCREEN') {
-      this._renderStreamStatsOnce();
-    }
-    if (!silent) {
-      this.showToast('כיוון עוצמה לערוץ ' + ch.name + ': ' + (val > 0 ? '+' + val : val) + ' dB ✓');
-    }
-  }
-
-  resetChannelLoudnessMemory(silent) {
-    if (this.player && typeof this.player.resetLoudnessMemory === 'function') {
-      this.player.resetLoudnessMemory();
-    } else {
-      try {
-        localStorage.removeItem('zenplay_channel_loudness_v1');
-      } catch (e) {}
-    }
-    this.renderAvTab();
-    if (this.mode === 'FULLSCREEN') {
-      this._renderStreamStatsOnce();
-    }
-    if (!silent) {
-      this.showToast('זיכרון עוצמת השמע לערוצים אופס בהצלחה ✓');
-    }
+    // Channel loudness memory removed; playback uses native <video> audio.
+    if (!silent) this.renderAvTab();
   }
 
   _renderStreamStatsOnce() {
@@ -1112,17 +1068,6 @@ class IPTVApp {
     } else if (this.player && typeof this.player.getForwardBufferSeconds === 'function') {
       parts.push('BUF ' + this.player.getForwardBufferSeconds().toFixed(1) + 's');
     }
-    const normMode = (stats && stats.audioNormMode) || avPrefs.audioNormMode || 'off';
-    const gainDb = stats && typeof stats.appliedGainDb === 'number' ? stats.appliedGainDb : 0;
-    const trimDb = stats && typeof stats.channelTrimDb === 'number' ? stats.channelTrimDb : 0;
-    let audLabel = 'AUD ' + normMode.toUpperCase();
-    if (gainDb !== 0) {
-      audLabel += ' ' + (gainDb > 0 ? '+' : '') + gainDb.toFixed(1) + 'dB';
-    }
-    if (trimDb !== 0) {
-      audLabel += ' (Trim ' + (trimDb > 0 ? '+' : '') + trimDb + 'dB)';
-    }
-    parts.push(audLabel);
     const text = parts.join(' • ');
     if (this._lastStreamStatsText !== text) {
       this._lastStreamStatsText = text;
@@ -2528,70 +2473,6 @@ class IPTVApp {
   _getAvTabHTML() {
     return (
       '<div class="perf-section-card ui-pref-card">' +
-        '<h3>סאונד ונרמול עוצמת שמע (Audio Normalization)</h3>' +
-        '<p class="perf-desc">השוואת עוצמת הקול בין ערוצים למניעת קפיצות ווליום או לחישות שקטות:</p>' +
-        '<div class="perf-options-grid ui-grid-4" id="av-audio-norm-options">' +
-          '<button id="btn-av-norm-off" class="perf-option-btn focusable" data-av-pref="audioNormMode" data-av-value="off">' +
-            '<span class="perf-opt-title">כבוי (Passthrough)</span>' +
-            '<span class="perf-opt-sub">שמע מקורי ללא עיבוד</span>' +
-          '</button>' +
-          '<button id="btn-av-norm-gentle" class="perf-option-btn focusable" data-av-pref="audioNormMode" data-av-value="gentle">' +
-            '<span class="perf-opt-title">עדין (Gentle)</span>' +
-            '<span class="perf-opt-sub">השוואת עוצמה רכה (-18 dBFS)</span>' +
-          '</button>' +
-          '<button id="btn-av-norm-broadcast" class="perf-option-btn focusable" data-av-pref="audioNormMode" data-av-value="broadcast">' +
-            '<span class="perf-opt-title">שידור אחיד (Broadcast)</span>' +
-            '<span class="perf-opt-sub">נרמול אחיד וצלול (-16 dBFS)</span>' +
-          '</button>' +
-          '<button id="btn-av-norm-night" class="perf-option-btn focusable" data-av-pref="audioNormMode" data-av-value="night">' +
-            '<span class="perf-opt-title">לילה (Night Mode)</span>' +
-            '<span class="perf-opt-sub">דחיסה עמוקה לשמירה על שקט</span>' +
-          '</button>' +
-        '</div>' +
-        '<div class="perf-options-grid" id="av-audio-toggles">' +
-          '<button id="btn-av-audioVoiceBoost" class="perf-option-btn ui-toggle-btn focusable" data-av-toggle="audioVoiceBoost">' +
-            '<span class="ui-toggle-text" style="display:flex;flex-direction:column;min-width:0;margin-left:12px;">' +
-              '<span class="perf-opt-title">הדגשת דיבור (Voice Boost)</span>' +
-              '<span class="perf-opt-sub">חידוד תדרי קול אנושי (2.4kHz) לדיאלוג ברור</span>' +
-            '</span>' +
-            '<span class="ui-toggle-pill">כבוי</span>' +
-          '</button>' +
-          '<button id="btn-av-audioZapFade" class="perf-option-btn ui-toggle-btn focusable" data-av-toggle="audioZapFade">' +
-            '<span class="ui-toggle-text" style="display:flex;flex-direction:column;min-width:0;margin-left:12px;">' +
-              '<span class="perf-opt-title">כניסת שמע רכה בזפזופ (Zap Fade)</span>' +
-              '<span class="perf-opt-sub">עמעום הדרגתי וחלק של 280ms במעבר ערוץ</span>' +
-            '</span>' +
-            '<span class="ui-toggle-pill">מופעל ✓</span>' +
-          '</button>' +
-        '</div>' +
-        '<p class="perf-desc" id="av-channel-trim-label">כיוון עוצמה אישי לערוץ הנוכחי (Volume Trim):</p>' +
-        '<div class="perf-options-grid ui-grid-5" id="av-channel-trim-options">' +
-          '<button id="btn-av-trim--6" class="perf-option-btn focusable" data-av-trim="-6">' +
-            '<span class="perf-opt-title">-6 dB</span>' +
-            '<span class="perf-opt-sub">הנמכה חזקה</span>' +
-          '</button>' +
-          '<button id="btn-av-trim--3" class="perf-option-btn focusable" data-av-trim="-3">' +
-            '<span class="perf-opt-title">-3 dB</span>' +
-            '<span class="perf-opt-sub">הנמכה עדינה</span>' +
-          '</button>' +
-          '<button id="btn-av-trim-0" class="perf-option-btn focusable" data-av-trim="0">' +
-            '<span class="perf-opt-title">0 dB</span>' +
-            '<span class="perf-opt-sub">ברירת מחדל</span>' +
-          '</button>' +
-          '<button id="btn-av-trim-3" class="perf-option-btn focusable" data-av-trim="3">' +
-            '<span class="perf-opt-title">+3 dB</span>' +
-            '<span class="perf-opt-sub">הגברה קלה</span>' +
-          '</button>' +
-          '<button id="btn-av-trim-6" class="perf-option-btn focusable" data-av-trim="6">' +
-            '<span class="perf-opt-title">+6 dB</span>' +
-            '<span class="perf-opt-sub">הגברה חזקה</span>' +
-          '</button>' +
-        '</div>' +
-        '<div class="perf-action-btns" style="margin-top:6px;">' +
-          '<button id="btn-reset-loudness-memory" class="btn-tv-secondary focusable">איפוס זיכרון עוצמת שמע לערוצים</button>' +
-        '</div>' +
-      '</div>' +
-      '<div class="perf-section-card ui-pref-card">' +
         '<h3>איכות וידאו, שיהוי נמוך וחיסכון בזיכרון</h3>' +
         '<p class="perf-desc">בחירת פרופיל איכות וידאו (ABR):</p>' +
         '<div class="perf-options-grid ui-grid-4" id="av-quality-options">' +
@@ -2774,9 +2655,9 @@ class IPTVApp {
         '</div>' +
       '</div>' +
       '<div class="perf-actions-bar">' +
-        '<div id="av-prefs-status" class="perf-cache-status">נרמול: כבוי • איכות: חכם • תמונה: מקורי • יחס: מותאם</div>' +
+        '<div id="av-prefs-status" class="perf-cache-status">איכות: חכם • תמונה: מקורי • יחס: מותאם</div>' +
         '<div class="perf-action-btns">' +
-          '<button id="btn-reset-av-prefs" class="btn-tv-secondary focusable">איפוס תמונה וסאונד לברירת מחדל</button>' +
+          '<button id="btn-reset-av-prefs" class="btn-tv-secondary focusable">איפוס תמונה ווידאו לברירת מחדל</button>' +
         '</div>' +
       '</div>'
     );
@@ -3041,14 +2922,6 @@ class IPTVApp {
             if (!isNaN(trimDb)) this.setChannelTrimPref(trimDb, false);
           });
         }
-      }
-
-      const resetLoudnessBtn = document.getElementById('btn-reset-loudness-memory');
-      if (resetLoudnessBtn && resetLoudnessBtn.dataset && resetLoudnessBtn.dataset.avBound !== '1') {
-        resetLoudnessBtn.dataset.avBound = '1';
-        resetLoudnessBtn.addEventListener('click', () => {
-          this.resetChannelLoudnessMemory(false);
-        });
       }
 
       const resetAvBtn = document.getElementById('btn-reset-av-prefs');
@@ -5105,50 +4978,13 @@ class IPTVApp {
       }
     }
 
-    const activeCh = this.selectedChannel || this.previewedChannel || (this.player && this.player.currentChannel);
-    let currentTrim = 0;
-    if (activeCh && this.player && typeof this.player.getChannelVolumeTrim === 'function') {
-      currentTrim = this.player.getChannelVolumeTrim(activeCh.id);
-    } else if (activeCh) {
-      try {
-        const rawLoud = localStorage.getItem('zenplay_channel_loudness_v1');
-        if (rawLoud) {
-          const parsedLoud = JSON.parse(rawLoud);
-          if (parsedLoud && parsedLoud.trim && typeof parsedLoud.trim[activeCh.id] === 'number') {
-            currentTrim = parsedLoud.trim[activeCh.id];
-          }
-        }
-      } catch (e) {}
-    }
-
-    const trimLabel = document.getElementById('av-channel-trim-label');
-    if (trimLabel) {
-      const trimStr = (currentTrim > 0 ? '+' : '') + currentTrim + ' dB';
-      trimLabel.textContent = activeCh
-        ? 'כיוון עוצמה אישי לערוץ ' + activeCh.name + ' (נוכחי: ' + trimStr + '):'
-        : 'כיוון עוצמה אישי לערוץ הנוכחי (Volume Trim):';
-    }
-
-    const trimBtns = avPanel.querySelectorAll('[data-av-trim]');
-    for (let i = 0; i < trimBtns.length; i++) {
-      const btn = trimBtns[i];
-      const val = parseInt(btn.dataset.avTrim, 10);
-      if (val === currentTrim) {
-        btn.classList.add('active-option');
-      } else {
-        btn.classList.remove('active-option');
-      }
-    }
-
     const statusEl = document.getElementById('av-prefs-status');
     if (statusEl) {
-      const normMap = { off: 'כבוי', gentle: 'עדין', broadcast: 'שידור אחיד', night: 'לילה' };
       const qualMap = { smart: 'חכם', max: 'מקסימלית', hd1080: '1080p', hd720: '720p' };
       const picMap = { original: 'מקורי', vivid: 'חי', cinema: 'קולנוע', crisp: 'חד', soft: 'רך', custom: 'מותאם' };
       const aspectMap = { contain: 'מותאם', cover: 'מילוי', fill: 'מתיחה', zoom: 'זום' };
       statusEl.textContent =
-        'נרמול: ' + (normMap[prefs.audioNormMode] || prefs.audioNormMode) +
-        ' • איכות: ' + (qualMap[prefs.videoQualityMode] || prefs.videoQualityMode) +
+        'איכות: ' + (qualMap[prefs.videoQualityMode] || prefs.videoQualityMode) +
         ' • תמונה: ' + (picMap[prefs.picturePreset] || prefs.picturePreset) +
         ' • יחס: ' + (aspectMap[prefs.videoAspectMode] || prefs.videoAspectMode);
     }
@@ -10969,12 +10805,6 @@ class IPTVApp {
           }
           if (typeof this.player.applyEffectiveVolume === 'function') {
             this.player.applyEffectiveVolume();
-          }
-          if (typeof this.player.resumeAudioPipeline === 'function') {
-            const avPrefs = this.getAvPrefs();
-            if (avPrefs.audioNormMode !== 'off' || avPrefs.audioVoiceBoost) {
-              this.player.resumeAudioPipeline();
-            }
           }
         }
       }, true);
