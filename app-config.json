@@ -1,5 +1,5 @@
 {
-  "version": "5.9.1",
+  "version": "6.0.0",
   "channel": "stable",
   "remoteAppUrl": "https://raw.githubusercontent.com/maorisraelii/iptv-webos/main/ota-manifest.json",
   "timeoutMs": 2500,
