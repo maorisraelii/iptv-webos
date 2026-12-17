@@ -1,6 +1,6 @@
 {
   "id": "com.iptv.livetv",
-  "version": "6.1.0",
+  "version": "6.1.1",
   "vendor": "IPTV",
   "type": "web",
   "main": "index.html",

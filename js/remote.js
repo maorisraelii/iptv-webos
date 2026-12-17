@@ -423,12 +423,16 @@ class RemoteController {
       this._ensureRemoteRuntimeState();
     }
     const isFullscreen = Boolean(this.app && this.app.mode === 'FULLSCREEN');
-    const isOsdVisible = isFullscreen && typeof this.app.isOsdVisible === 'function' && this.app.isOsdVisible();
+    const shouldZapOsd = Boolean(
+      isFullscreen &&
+      typeof this.app.shouldLeftRightZapOsdProgram === 'function' &&
+      this.app.shouldLeftRightZapOsdProgram()
+    );
     if (code === 37 || key === 'ArrowLeft' || key === 'Left') {
-      return (isFullscreen && !isOsdVisible) ? this._seekDescriptors.left : null;
+      return (isFullscreen && !shouldZapOsd) ? this._seekDescriptors.left : null;
     }
     if (code === 39 || key === 'ArrowRight' || key === 'Right') {
-      return (isFullscreen && !isOsdVisible) ? this._seekDescriptors.right : null;
+      return (isFullscreen && !shouldZapOsd) ? this._seekDescriptors.right : null;
     }
     if (
       code === 404 || key === 'Green' || key === 'ColorF1Green' ||

@@ -1353,6 +1353,63 @@ async function verifyAvAudioPictureAndPerfSuite(browser, webRoot, sampleM3u25, c
     assert(!audioRes.prevTimeAfterZap.includes('undefined'), '#osd-epg-prev-time must not contain undefined: ' + audioRes.prevTimeAfterZap);
     assert(!audioRes.nextTimeAfterZap.includes('undefined'), '#osd-epg-next-time must not contain undefined: ' + audioRes.nextTimeAfterZap);
 
+    // 2b. Regression: seeking from hidden OSD stays in seek mode even after OSD appears, and Catch-Up seeks even with OSD visible
+    const seekZapReg = await page.evaluate(() => {
+      const app = window.app;
+      app.closeModals();
+      app.enterFullscreen();
+      app.hideOSD();
+      let seekCalls = 0;
+      const origRewind = app.player.rewind.bind(app.player);
+      const origFf = app.player.fastForward.bind(app.player);
+      app.player.rewind = (sec) => { seekCalls += 1; return origRewind(sec); };
+      app.player.fastForward = (sec) => { seekCalls += 1; return origFf(sec); };
+
+      app.navigate('left'); // 1st press while OSD hidden -> seeks & opens OSD
+      const afterFirstSeek = {
+        osdVisible: app.isOsdVisible(),
+        seekSession: Boolean(app._osdSeekSessionActive),
+        zapping: Boolean(app._osdZappingProgram),
+        shouldZap: app.shouldLeftRightZapOsdProgram(),
+        seekCalls
+      };
+      app.navigate('left'); // 2nd press while OSD visible -> MUST still seek, not zap!
+      const afterSecondSeek = {
+        seekSession: Boolean(app._osdSeekSessionActive),
+        zapping: Boolean(app._osdZappingProgram),
+        shouldZap: app.shouldLeftRightZapOsdProgram(),
+        seekCalls
+      };
+
+      // Catch-Up / Start-Over mode with OSD opened fresh -> Left/Right still seeks
+      app.hideOSD();
+      const prevProg = app.player.currentProgramme;
+      app.player.currentProgramme = { title: 'Test Catchup', startMs: Date.now() - 1800000, stopMs: Date.now() + 1800000 };
+      app.showOSD();
+      const catchupShouldZap = app.shouldLeftRightZapOsdProgram();
+      app.navigate('right');
+      const catchupSeekCalls = seekCalls;
+
+      // Live mode with OSD opened fresh -> Left/Right zaps programmes
+      app.player.currentProgramme = prevProg;
+      app.hideOSD();
+      app.showOSD();
+      const liveFreshShouldZap = app.shouldLeftRightZapOsdProgram();
+
+      app.player.rewind = origRewind;
+      app.player.fastForward = origFf;
+      app.exitFullscreen();
+      return { afterFirstSeek, afterSecondSeek, catchupShouldZap, catchupSeekCalls, liveFreshShouldZap };
+    });
+    assert.strictEqual(seekZapReg.afterFirstSeek.osdVisible, true, '1st seek must open OSD');
+    assert.strictEqual(seekZapReg.afterFirstSeek.seekSession, true, '1st seek must activate seek session');
+    assert.strictEqual(seekZapReg.afterFirstSeek.shouldZap, false, 'shouldLeftRightZapOsdProgram must be false during seek session');
+    assert.strictEqual(seekZapReg.afterSecondSeek.seekCalls, 2, '2nd ArrowLeft after OSD opens must still seek, not zap');
+    assert.strictEqual(seekZapReg.afterSecondSeek.zapping, false, '2nd seek must not enter program zapping');
+    assert.strictEqual(seekZapReg.catchupShouldZap, false, 'Catch-Up mode with OSD visible must seek on Left/Right');
+    assert.strictEqual(seekZapReg.catchupSeekCalls, 3, 'ArrowRight in Catch-Up with OSD visible must seek');
+    assert.strictEqual(seekZapReg.liveFreshShouldZap, true, 'Fresh Live OSD must allow Left/Right program zapping');
+
     // 3. Picture presets, manual calibration (custom), aspect ratio, crisp, quality caps, latency, memory & Stream Stats
     const picQualRes = await page.evaluate(() => {
       const vid = document.getElementById('tv-video');

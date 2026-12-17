@@ -7136,6 +7136,16 @@ class IPTVApp {
     this._osdProgChannelId = null;
   }
 
+  shouldLeftRightZapOsdProgram() {
+    if (this.mode !== 'FULLSCREEN') return false;
+    if (!this.isOsdVisible()) return false;
+    if (this._osdSeekSessionActive || this._seekHoldDir !== 0) return false;
+    if (this.player && this.player.currentProgramme && !this.isSurfing && !this._osdZappingProgram) {
+      return false;
+    }
+    return true;
+  }
+
   _formatOsdDayPrefix(startMs) {
     if (typeof startMs !== 'number' || !isFinite(startMs)) return '';
     const d = new Date(startMs);
@@ -7498,6 +7508,8 @@ class IPTVApp {
           this.updateOSD(this.selectedChannel, false);
         }
       }
+      this._osdSeekSessionActive = false;
+      this.endSeekHold();
     }, waitMs);
   }
 
@@ -7506,6 +7518,8 @@ class IPTVApp {
     this.osdTimer = null;
     clearInterval(this.osdTickTimer);
     this.osdTickTimer = null;
+    this._osdSeekSessionActive = false;
+    this.endSeekHold();
     const osd = this._getOsdEls().osd || document.getElementById('fullscreen-osd');
     if (osd && !osd.classList.contains('hidden')) {
       osd.classList.add('hidden');
@@ -7812,6 +7826,7 @@ class IPTVApp {
         // First press while Info Bar is hidden: only reveal Info Bar for the current channel
         if (!isOsdVisible) {
           this.isSurfing = false;
+          this._osdSeekSessionActive = false;
           this._resetOsdProgramZap();
           this.surfingIndex = this.focusedChannelIndex;
           const currentCh = this.selectedChannel || this.visibleChannels[this.focusedChannelIndex];
@@ -7839,15 +7854,13 @@ class IPTVApp {
         this.showOSD(Math.max(7000, this.getOsdTimeoutMs()));
         return;
       } else if (direction === 'left' || direction === 'right') {
-        const osd = this._getOsdEls().osd;
-        const isOsdVisible = osd && !osd.classList.contains('hidden');
         const isLtr = typeof document !== 'undefined' && document.documentElement && document.documentElement.dir === 'ltr';
-        if (isOsdVisible) {
+        if (this.shouldLeftRightZapOsdProgram()) {
           const step = direction === 'left' ? (isLtr ? -1 : 1) : (isLtr ? 1 : -1);
           this._zapOsdProgram(step);
           return;
         }
-        // When OSD is hidden: Left/Right seeks along playback timeline
+        // Seek along playback timeline (OSD hidden, active seek session, or Catch-Up/Start-Over playback)
         const seekDir = direction === 'left' ? (isLtr ? -1 : 1) : (isLtr ? 1 : -1);
         this.handleSeekKeyHold(seekDir, this.getSeekStepSec());
         return;
@@ -8107,6 +8120,7 @@ class IPTVApp {
         const isOsdVisible = osd && !osd.classList.contains('hidden');
         if (!isOsdVisible) {
           // 1st press of OK when Info-Bar is hidden -> Only show Info-Bar!
+          this._osdSeekSessionActive = false;
           this._resetOsdProgramZap();
           if (this.selectedChannel) {
             this.updateOSD(this.selectedChannel, false);
@@ -8333,6 +8347,7 @@ class IPTVApp {
     this._flushFocusVisualsNow();
     this.mode = 'FULLSCREEN';
     this.isSurfing = false;
+    this._osdSeekSessionActive = false;
     this._resetOsdProgramZap();
     if (
       this.isMobilePhoneMode() &&
@@ -8638,6 +8653,8 @@ class IPTVApp {
      -------------------------------------------------------------------------- */
 
   handleSeekKeyHold(dir, baseSeconds) {
+    this._resetOsdProgramZap();
+    this._osdSeekSessionActive = true;
     const now = Date.now();
     if (this._seekHoldDir !== dir || (now - (this._seekHoldLastEventMs || 0)) > 600) {
       this._seekHoldDir = dir;
@@ -8690,6 +8707,8 @@ class IPTVApp {
 
   seekAndShowOSD(deltaSeconds) {
     if (!this.player) return;
+    this._resetOsdProgramZap();
+    this._osdSeekSessionActive = true;
     if (deltaSeconds < 0) {
       this.player.rewind(Math.abs(deltaSeconds));
     } else {
