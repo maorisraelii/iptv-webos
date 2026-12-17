@@ -2,10 +2,10 @@
   <img src="https://files.catbox.moe/f4jrx8.png" alt="IPTV Live TV App Icon" width="128" height="128" />
 </div>
 
-<h1 align="center">📺 Live TV for LG webOS, Android TV &amp; Web Browser (v5.8.2)</h1>
+<h1 align="center">📺 Live TV for LG webOS, Android TV &amp; Web Browser (v5.9.0)</h1>
 
 <p align="center">
-  <strong>Smart, ultra-fast, native-feeling Live TV &amp; 7-Day Catch-Up IPTV player built for LG webOS Smart TVs (webOS 4.0 – webOS 24+), Android TV / Google TV, and Laptop/Desktop Web Browsers — featuring Classic &amp; Apple Liquid Glass themes, Web Audio Volume Normalization, Picture Calibration, Automatic Background OTA Updates, and an Android One-Click webOS Installer Wizard.</strong>
+  <strong>Smart, ultra-fast, native-feeling Live TV &amp; 7-Day Catch-Up IPTV player built for LG webOS Smart TVs (webOS 4.0 – webOS 24+), Android TV / Google TV, and Laptop/Desktop Web Browsers — featuring Classic &amp; Apple Liquid Glass themes, Info Bar Program Zapping, Auto-Healing EPG, Seamless Start-Over, Picture Calibration, Automatic Background OTA Updates, and an Android One-Click webOS Installer Wizard.</strong>
 </p>
 
 <p align="center">
@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-5.8.2%20Unified-0284c7?style=for-the-badge" alt="Version 5.8.2" />
+  <img src="https://img.shields.io/badge/Version-5.9.0%20Unified-0284c7?style=for-the-badge" alt="Version 5.9.0" />
   <img src="https://img.shields.io/badge/Web%20App-GitHub%20Pages%20Live-0ea5e9?style=for-the-badge&logo=googlechrome" alt="Web App Live" />
   <img src="https://img.shields.io/badge/Platform-LG%20webOS%20TV-a50034?style=for-the-badge&logo=lg" alt="LG webOS" />
   <img src="https://img.shields.io/badge/Platform-Android%20TV%20%2F%20Google%20TV-16a34a?style=for-the-badge&logo=android" alt="Android TV" />
@@ -75,6 +75,24 @@
 - **Optional Public Demo Feed (`iptv-org`):** On initial launch, the app points only to open, publicly listed streams from the community [`iptv-org`](https://github.com/iptv-org/iptv) repository (`countries/il.m3u`) for demonstration. You can remove or replace it at any time in **Settings → Sources**.
 - **Provided "AS-IS":** The software is provided strictly **"AS-IS"** without warranty of any kind, express or implied, including without limitation warranties of merchantability, fitness for a particular purpose, stream availability, or non-infringement.
 - **Built-In In-App Acceptance:** Starting in `v5.5.0`, the Legal Disclaimer is presented on first launch and remains accessible anytime under **Settings → About**.
+
+---
+
+### 🚀 What's New in v5.9.0
+
+1. **Info Bar (OSD) Program Zapping &amp; Full 5-Line Synopsis (`js/app.js`, `js/remote.js`, `css/style.css`, `css/theme-glass.css`)**:
+   - Browse past, current, and upcoming programmes directly inside the fullscreen Info Bar using **Left / Right** (`◄ / ►`) and press **OK** to launch Start-Over / Catch-Up immediately (`Back` exits program zapping first).
+   - Removed artificial width caps and expanded the synopsis to 5 full-width lines with remaining minutes (`נותרו X דק׳`), `.ending-soon` highlight (`<= 5` min left), and a 10px progress bar.
+2. **Removed Misleading Red `LIVE` Badges Across All Views**:
+   - Hidden `#preview-playing-status` and `#osd-live-badge` during normal playback and replaced pulsing red dots/labels on `.tag-live`, `.badge-live-now`, `.guide-status-badge.status-live`, and `.vod-type-pill.is-live` with clean accent styling — reserving prominent badges for active **Catch-Up / Start-Over / Pause / Seek** states.
+3. **Auto-Healing EPG Engine (`js/epg.js`)**:
+   - Coalesces concurrent `loadEPG()` calls with a 20s timeout, detects stale/corrupt/ended-only/0-match caches, adds exponential backoff retries (`15s`–`600s`) + `online` recovery + 60s day-rollover watchdog, fixes TZ/DST/self-closing XMLTV parsing &amp; channel matching, and dispatches `epg:updated` / `onUpdate()` to refresh visible UI labels automatically.
+4. **Mid-Program Start-Over Freeze Fix (`js/player.js`)**:
+   - Uses actual wall-clock `nowUnix` for `lutc` instead of future `stopUnix`, tracks `LEVEL_LOADED` `details.live`/`totalduration`, and seamlessly continues VOD/Event snapshots on the existing `Hls` instance (`_continueCatchupStream`) without freezing at the initiation timestamp or dropping audio/video, transitioning cleanly to live when caught up.
+5. **10-Foot Smart TV UX/UI &amp; Mali GPU Polish**:
+   - Single-line bottom `#color-bar` without wrapping, decluttered channel preview card, fixed RTL/bidi (`7 ימי VOD` &amp; isolated time ranges), crisp high-contrast focus rings, and removed static `will-change: transform` on `.fullscreen-osd`.
+6. **Direct Native Audio Output**:
+   - Removed the Web Audio API normalization pipeline (`AudioContext`, `DynamicsCompressor`, `audioNormMode`, and channel loudness memory) for clean, direct native `<video>` audio output.
 
 ---
 
@@ -203,6 +221,24 @@ No PC, no CLI, no IP typing, and no manual file transfers! Install directly from
 
 ---
 
+### 🚀 מה חדש בגרסה v5.9.0?
+
+1. **זפזופ תוכניות ישירות מפס המידע (OSD) ותקציר מלא עד 5 שורות (`js/app.js`, `js/remote.js`, `css/style.css`, `css/theme-glass.css`)**:
+   - דפדוף בין תוכניות העבר, ההווה והעתיד של הערוץ ישירות מתוך פס המידע עם חיצים **◄ / ►** ולחיצת **OK** להפעלת Start-Over / Catch-Up מיידית (`Back` יוצא ממצב הזפזופ תחילה).
+   - הוסרו מגבלות הרוחב והתקציר הורחב ל-5 שורות מלאות, בתוספת דקות שנותרו (`נותרו X דק׳`), הדגשת סיום קרוב (`<= 5` דקות) ופס התקדמות בעובי `10px`.
+2. **הסרת תגית ה-LIVE האדומה המטעה בכל המסכים**:
+   - הוסתרו תגיות השידור החי האדומות המבלבלות ברשימת הערוצים, בכרטיס התצוגה ובפס המידע, והוחלפו תגיות אדומות נוספות בסגנון נקי ("משודר כעת") — כך שחיווי בולט מופיע רק במצבי **Catch-Up / Start-Over / השהיה / הרצה**.
+3. **ריפוי אוטומטי ללוח השידורים (EPG — `js/epg.js`)**:
+   - איחוד קריאות טעינה מקבילות עם timeout של 20 שניות, זיהוי אוטומטי של מטמון פגום/ישן/ללא התאמות, התאוששות ברקע עם Backoff (`15s`–`600s`), האזנה ל-`online` ובדיקת מעבר יום כל 60 שניות, תיקוני אזורי זמן/DST/XMLTV והתאמת ערוצים, ואירוע `epg:updated` / `onUpdate()` לרענון ממשק אוטומטי.
+4. **תיקון תקיעת Start-Over בנקודת ההפעלה (`js/player.js`)**:
+   - שימוש ב-`nowUnix` בפועל עבור `lutc` והמשך רציף של זרם ה-HLS על אותו מופע נגן (`_continueCatchupStream`) ללא תקיעה בנקודת הזמן שבה הופעל הסטארט-אובר וללא נפילת שמע/וידאו, כולל מעבר חלק לשידור חי.
+5. **שדרוג UI/UX ל-10-foot TV ואופטימיזציית Mali GPU**:
+   - סרגל תחתון (`#color-bar`) בשורה אחת ללא גלישה, ניקוי כפילויות בכרטיס הערוץ, תיקוני Bidi (`7 ימי VOD` ובידוד טווחי שעות), טבעות פוקוס חדות והסרת `will-change: transform` סטטי מפס המידע.
+6. **פלט שמע ישיר ונקי מהנגן**:
+   - הוסר לחלוטין מנגנון נרמול הסאונד ב-Web Audio API וזיכרון העוצמה לערוצים לטובת שמע ישיר ונקי מ-`<video>`.
+
+---
+
 ### 🚀 מה חדש בגרסה v5.6.0?
 
 1. **דפדפן VOD 7 ימים גלובלי (`🎬 VOD 7 ימים`, `js/epg.js`, `js/app.js`)**:
@@ -320,8 +356,8 @@ No PC, no CLI, no IP typing, and no manual file transfers! Install directly from
 | כפתור בשלט / Button | מצב רשימה (Browse) | מצב מסך מלא (Fullscreen) |
 | :--- | :--- | :--- |
 | **▲ / ▼** או **CH+ / CH-** | דפדוף ברשימת הערוצים (ניתן להפעיל גלילה מעגלית בהגדרות) / Scroll channel list | לחיצה 1: פתיחת פס מידע נוכחי • לחיצה 2+: זפזופ / 1st press: open OSD • 2+: surf channels |
-| **◄ (שמאל / Left)** | מעבר לסטריפ 5 התוכניות / Focus 5-show Program Strip | **הרצה קדימה** (`15s`, החזקה מאיצה `×2 → ×16`) / **Seek forward** (hold ramps `×2 → ×16`) |
-| **► (ימין / Right)** | חזרה לרשימת הערוצים / Return to channel list | **הרצה אחורה** (`15s`, החזקה מאיצה `×2 → ×16`) / **Seek backward** (hold ramps `×2 → ×16`) |
+| **◄ (שמאל / Left)** | מעבר לסטריפ 5 התוכניות / Focus 5-show Program Strip | **כשפס המידע פתוח:** דפדוף לתוכנית הבאה/הבאות (`OK` ל-Start-Over) • **כשפס המידע מוסתר:** הרצה קדימה (`15s`, החזקה `×2 → ×16`) / **OSD open:** zap next programmes • **OSD hidden:** seek forward |
+| **► (ימין / Right)** | חזרה לרשימת הערוצים / Return to channel list | **כשפס המידע פתוח:** דפדוף לתוכנית הקודמת/הקודמות (`OK` ל-Start-Over) • **כשפס המידע מוסתר:** הרצה אחורה (`15s`, החזקה `×2 → ×16`) / **OSD open:** zap previous programmes • **OSD hidden:** seek backward |
 | **OK (לחיצה קצרה / Short)** | נגינה / מסך מלא / הפעלת סטארט אובר מהסטריפ / Play, Fullscreen, or Start-Over | השהיה / המשך (`Play/Pause`) או אישור זפזופ / Play/Pause or confirm channel surf |
 | **OK (לחיצה ארוכה 0.5 ש')** | — | **הפעלה / כיבוי של סטארט אובר** (שימושי ב-Android TV!) / **Toggle Start-Over ON/OFF** |
 | **0–9** | מעבר מהיר לערוץ עם תצוגת שם הערוץ / Quick numeric channel jump | מעבר מהיר לערוץ עם תצוגת שם הערוץ / Quick numeric channel jump |
