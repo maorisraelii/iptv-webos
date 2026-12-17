@@ -6946,6 +6946,9 @@ html.mobile-phone-ui #virtual-keyboard,
 html.mobile-phone-ui .list-instruction-bar,
 html.mobile-phone-ui .channel-ok-pill,
 html.mobile-phone-ui .osd-arrows-indicator,
+html.mobile-phone-ui .header-view-label,
+html.mobile-phone-ui .header-version-pill,
+html.mobile-phone-ui #btn-toggle-favorite,
 html.mobile-phone-ui #btn-open-guide,
 html.mobile-phone-ui #btn-open-vod,
 html.mobile-phone-ui #btn-search-trigger,
@@ -7003,21 +7006,25 @@ html.mobile-phone-ui .main-workspace {
 html.mobile-phone-ui .preview-stage {
   width: 100% !important;
   max-width: 100% !important;
-  flex: 0 0 auto;
+  flex: 0 0 auto !important;
+  height: auto !important;
   padding: 0;
   margin: 0;
 }
 
 html.mobile-phone-ui .preview-frame-wrapper {
-  width: 100%;
-  margin: 0;
+  width: 100% !important;
+  flex: 0 0 auto !important;
+  height: auto !important;
+  min-height: 0 !important;
+  margin: 0 !important;
 }
 
 html.mobile-phone-ui .preview-frame {
-  width: 100%;
-  height: auto;
+  width: 100% !important;
+  height: auto !important;
   aspect-ratio: 16 / 9;
-  max-height: 34dvh;
+  max-height: 30dvh;
   border-radius: 0;
   border-left: none;
   border-right: none;
@@ -7082,8 +7089,10 @@ html.mobile-phone-ui .program-strip-section {
 html.mobile-phone-ui .channel-list-panel {
   width: 100% !important;
   max-width: 100% !important;
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
   margin: 0 !important;
   border-radius: 0;
   border-left: none;
@@ -7091,6 +7100,9 @@ html.mobile-phone-ui .channel-list-panel {
 }
 
 html.mobile-phone-ui .channel-list {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
   padding: 6px 10px;
   -webkit-overflow-scrolling: touch;
 }
