@@ -48,8 +48,9 @@ const PLAYER_RAPID_ZAP_WINDOW_MS = 45;
 const PLAYER_DEFAULT_ZAP_COALESCE_MS = 65;
 
 const RE_CATCHUP_START = /\$\{start\}|\{utc\}|\{start\}/gi;
-const RE_CATCHUP_STOP = /\$\{stop\}/gi;
-const RE_CATCHUP_LUTC = /\{lutc\}|\{timestamp\}|\$\{now\}|\{now\}/gi;
+const RE_CATCHUP_STOP = /\$\{stop\}|\{stop\}/gi;
+const RE_CATCHUP_LUTC = /\{lutc\}|\$\{lutc\}/gi;
+const RE_CATCHUP_NOW = /\{timestamp\}|\$\{now\}|\{now\}/gi;
 const RE_CATCHUP_DURATION = /\$\{duration\}|\{duration\}/gi;
 const RE_CATCHUP_OFFSET = /\$\{offset\}|\{offset\}/gi;
 
@@ -156,6 +157,11 @@ class VideoPlayer {
     this._pendingCatchupTargetMs = 0;
     this._catchupSeekDebounceTimer = null;
     this._lastBoundaryCheckMs = 0;
+    this._catchupLevelLive = null;
+    this._catchupLevelDuration = 0;
+    this._catchupContinuationInFlight = false;
+    this._catchupContinuationCount = 0;
+    this._lastCatchupContinuationMs = 0;
     this.retryCount = 0;
     this.maxRetries = 3;
     this.retryTimer = null;
@@ -1947,58 +1953,139 @@ class VideoPlayer {
     return origin + Math.max(0, Math.floor(curSec * 1000));
   }
 
+  _getCatchupKnownDurationSec() {
+    if (this.video && isFinite(this.video.duration) && this.video.duration > 10) {
+      return this.video.duration;
+    }
+    if (typeof this._catchupLevelDuration === 'number' && isFinite(this._catchupLevelDuration) && this._catchupLevelDuration > 10) {
+      return this._catchupLevelDuration;
+    }
+    return 0;
+  }
+
+  _continueCatchupStream(reachedMs) {
+    if (!this.currentChannel || !this.currentProgramme) return false;
+    const now = Date.now();
+    const nextOriginMs = Math.floor(reachedMs / 1000) * 1000;
+    const nextUrl = this.buildCatchupUrl(this.currentChannel, this.currentProgramme, nextOriginMs);
+
+    if (!nextUrl || nextUrl === this.currentChannel.url || nextUrl === this._currentUrl) {
+      if (reachedMs >= now - 15000) {
+        this.exitStartOverToLive();
+        if (this.callbacks.onProgrammeChanged) {
+          this.callbacks.onProgrammeChanged(this.currentChannel, null);
+        }
+        return true;
+      }
+      return false;
+    }
+
+    this._catchupContinuationInFlight = true;
+    this._lastCatchupContinuationMs = now;
+    this._catchupContinuationCount = (this._catchupContinuationCount || 0) + 1;
+    this.catchupOriginStartMs = nextOriginMs;
+    this._streamCatchupOriginMs = nextOriginMs;
+    this._pendingCatchupTargetMs = 0;
+    this._catchupLevelLive = null;
+    this._catchupLevelDuration = 0;
+    this.stallTicks = 0;
+    this._stallRecoveryAttempts = 0;
+    this._currentUrl = nextUrl;
+
+    // Seamless HLS continuation on the existing Hls instance: avoids cleanUp/destroy/audio drop
+    if (
+      this.hls &&
+      !this._isNativePlayback &&
+      typeof this.hls.stopLoad === 'function' &&
+      typeof this.hls.loadSource === 'function'
+    ) {
+      try {
+        this._inFlightLoad = true;
+        this.hls.stopLoad();
+        this.hls.loadSource(nextUrl);
+        if (typeof this.hls.startLoad === 'function') {
+          this.hls.startLoad(0);
+        }
+        return true;
+      } catch (e) {
+        this._catchupContinuationInFlight = false;
+      }
+    }
+
+    this.playProgrammeStartOver(this.currentChannel, this.currentProgramme, nextOriginMs);
+    return true;
+  }
+
   /**
    * Handles catchup stream termination or programme boundary crossing
    */
   handleCatchupStreamBoundary(streamEnded) {
     if (!this.currentProgramme || !this.currentChannel) return;
+    if (this._catchupContinuationInFlight) return;
     const now = Date.now();
-    if (now - (this._lastBoundaryCheckMs || 0) < 2500) return;
+    if (!streamEnded && now - (this._lastBoundaryCheckMs || 0) < 2500) return;
+    if (streamEnded && now - (this._lastBoundaryCheckMs || 0) < 800) return;
     this._lastBoundaryCheckMs = now;
 
     const reachedMs = this.getCurrentCatchupBroadcastMs();
+    const progStartMs = this._resolveProgrammeEpochMs(this.currentProgramme, 'startMs', 'start', '_cachedStartMs');
+    const progStopMs = this._resolveProgrammeEpochMs(this.currentProgramme, 'stopMs', 'stop', '_cachedStopMs');
 
-    // Case A: Mid-programme live archive continuation
-    if (
-      streamEnded &&
-      this.currentProgramme.stopMs &&
-      reachedMs < this.currentProgramme.stopMs - 4000 &&
-      reachedMs < now - 4000
-    ) {
-      this.playProgrammeStartOver(this.currentChannel, this.currentProgramme, reachedMs);
-      return;
+    const recentContinuation = Boolean(this._lastCatchupContinuationMs && now - this._lastCatchupContinuationMs < 15000);
+    const shortClip = Boolean(this._catchupLevelDuration > 0 && this._catchupLevelDuration < 12);
+    const liveEdgeMarginMs = (recentContinuation || shortClip) ? 15000 : 4000;
+
+    // Case A: Mid-programme live archive continuation (server truncated playlist at time of request)
+    if (streamEnded && (progStopMs === 0 || reachedMs < progStopMs - 4000)) {
+      if (reachedMs >= now - liveEdgeMarginMs) {
+        this.exitStartOverToLive();
+        if (this.callbacks.onProgrammeChanged) {
+          this.callbacks.onProgrammeChanged(this.currentChannel, null);
+        }
+        return;
+      }
+      if (this._continueCatchupStream(reachedMs)) {
+        return;
+      }
     }
 
     // Case B: Transition to Next Programme when current programme finishes
-    const afterMs = Math.max(reachedMs, this.currentProgramme.stopMs || reachedMs);
+    const afterMs = Math.max(reachedMs, progStopMs || reachedMs);
     const nextProg = this.callbacks.getNextProgramme
       ? this.callbacks.getNextProgramme(this.currentChannel, this.currentProgramme, afterMs)
       : null;
 
+    const nextStartMs = this._resolveProgrammeEpochMs(nextProg, 'startMs', 'start', '_cachedStartMs');
     const isDifferentProg = Boolean(
       nextProg &&
         (nextProg.id && this.currentProgramme.id
           ? nextProg.id !== this.currentProgramme.id
-          : nextProg.startMs !== this.currentProgramme.startMs)
+          : nextStartMs !== progStartMs)
     );
 
-    if (isDifferentProg && nextProg.startMs <= now - 2000) {
-      this.currentProgramme = nextProg;
+    if (isDifferentProg && nextStartMs > 0 && nextStartMs <= now - 2000) {
+      const knownDur = this._getCatchupKnownDurationSec();
       const nearEnd = Boolean(
         streamEnded ||
           (this.video &&
             (this.video.ended ||
-              (isFinite(this.video.duration) &&
-                this.video.duration > 0 &&
-                this.video.duration - this.video.currentTime <= 2.5)))
+              (knownDur > 0 && knownDur - (this.video.currentTime || 0) <= 2.5)))
       );
+      if (nearEnd && nextStartMs >= now - 8000) {
+        this.exitStartOverToLive();
+        if (this.callbacks.onProgrammeChanged) {
+          this.callbacks.onProgrammeChanged(this.currentChannel, null);
+        }
+        return;
+      }
+      this.currentProgramme = nextProg;
       if (nearEnd) {
-        this.playProgrammeStartOver(this.currentChannel, nextProg, nextProg.startMs);
+        this.playProgrammeStartOver(this.currentChannel, nextProg, nextStartMs);
       }
       if (this.callbacks.onProgrammeChanged) {
         this.callbacks.onProgrammeChanged(this.currentChannel, nextProg);
       }
-    } else if (reachedMs >= now - 4000) {
+    } else if (reachedMs >= now - liveEdgeMarginMs || (streamEnded && !isDifferentProg && reachedMs >= now - 15000)) {
       this.exitStartOverToLive();
       if (this.callbacks.onProgrammeChanged) {
         this.callbacks.onProgrammeChanged(this.currentChannel, null);
@@ -2049,18 +2136,25 @@ class VideoPlayer {
         }
         this.lastWatchdogTime = ct;
 
-        if (this.currentProgramme && !this.userPaused) {
+        if (this.currentProgramme && !this.userPaused && !this._catchupContinuationInFlight) {
           const broadcastMs = this.getCurrentCatchupBroadcastMs();
-          if (this.currentProgramme.stopMs && broadcastMs >= this.currentProgramme.stopMs) {
+          const progStopMs = this._resolveProgrammeEpochMs(this.currentProgramme, 'stopMs', 'stop', '_cachedStopMs');
+          const knownDur = this._getCatchupKnownDurationSec();
+          const forwardBuf = this.getForwardBufferSeconds();
+
+          if (progStopMs > 0 && broadcastMs >= progStopMs) {
             this.handleCatchupStreamBoundary(false);
+          } else if (this._catchupLevelLive === false && knownDur > 10 && knownDur - ct <= 2.5) {
+            // Proactive continuation before VOD #EXT-X-ENDLIST playlist hits EOF and stalls
+            this.handleCatchupStreamBoundary(true);
+            if (this._catchupContinuationInFlight || !this.currentProgramme) return;
           } else if (
-            this.video &&
-            isFinite(this.video.duration) &&
-            this.video.duration > 10 &&
-            this.video.duration - ct <= 1.8 &&
-            this.stallTicks >= 1
+            this.stallTicks >= 1 &&
+            ((knownDur > 10 && knownDur - ct <= 4.5) ||
+              (this._catchupLevelLive !== false && ct > 5 && forwardBuf <= 0.5 && this.stallTicks >= 2))
           ) {
             this.handleCatchupStreamBoundary(true);
+            if (this._catchupContinuationInFlight || !this.currentProgramme) return;
           }
         }
 
@@ -2283,6 +2377,11 @@ class VideoPlayer {
       this.catchupOriginStartMs = 0;
       this._streamCatchupOriginMs = 0;
       this._pendingCatchupTargetMs = 0;
+      this._catchupLevelLive = null;
+      this._catchupLevelDuration = 0;
+      this._catchupContinuationInFlight = false;
+      this._catchupContinuationCount = 0;
+      this._lastCatchupContinuationMs = 0;
     }
     this.usedNativeFallback = false;
     this._isPlaying = false;
@@ -2379,17 +2478,24 @@ class VideoPlayer {
       return;
     }
 
-    const originStartMs =
+    const progStartMs = this._resolveProgrammeEpochMs(programme, 'startMs', 'start', '_cachedStartMs');
+    const rawOriginMs =
       typeof customStartMs === 'number' && customStartMs > 0
         ? customStartMs
-        : programme && programme.startMs
-        ? programme.startMs
-        : Date.now();
+        : progStartMs || Date.now();
+    const originStartMs = Math.floor(rawOriginMs / 1000) * 1000;
 
     this.currentProgramme = programme;
     this.catchupOriginStartMs = originStartMs;
     this._streamCatchupOriginMs = originStartMs;
     this._pendingCatchupTargetMs = 0;
+    this._catchupLevelLive = null;
+    this._catchupLevelDuration = 0;
+    this._catchupContinuationInFlight = false;
+    if (!(typeof customStartMs === 'number' && customStartMs > 0)) {
+      this._catchupContinuationCount = 0;
+      this._lastCatchupContinuationMs = 0;
+    }
 
     const catchupUrl = this.buildCatchupUrl(channel, programme, originStartMs);
 
@@ -2405,17 +2511,23 @@ class VideoPlayer {
   }
 
   buildCatchupUrl(channel, programme, customStartMs) {
-    if (!channel || !channel.url || !programme || !programme.startMs) {
+    if (!channel || !channel.url || !programme) {
       return channel ? channel.url : '';
     }
-
+    const progStartMs = this._resolveProgrammeEpochMs(programme, 'startMs', 'start', '_cachedStartMs');
+    const progStopMs = this._resolveProgrammeEpochMs(programme, 'stopMs', 'stop', '_cachedStopMs');
     const effectiveStartMs =
-      typeof customStartMs === 'number' && customStartMs > 0 ? customStartMs : programme.startMs;
+      typeof customStartMs === 'number' && customStartMs > 0 ? customStartMs : progStartMs;
+    if (!effectiveStartMs) {
+      return channel.url;
+    }
+
     const startUnix = Math.floor(effectiveStartMs / 1000);
     const nowUnix = Math.floor(Date.now() / 1000);
-    const progStopUnix = programme.stopMs ? Math.floor(programme.stopMs / 1000) : startUnix + 7200;
+    const progStopUnix = progStopMs > 0 ? Math.floor(progStopMs / 1000) : startUnix + 7200;
     const stopUnix = Math.max(startUnix + 60, progStopUnix);
-    const lutcUnix = Math.max(nowUnix, stopUnix);
+    // Live UTC (lutc) is current wall-clock time; avoids passing a future timestamp when programme is still airing
+    const lutcUnix = nowUnix;
     const durationSec = Math.max(60, stopUnix - startUnix);
     const offsetSec = Math.max(0, nowUnix - startUnix);
 
@@ -2426,6 +2538,7 @@ class VideoPlayer {
         .replace(RE_CATCHUP_START, String(startUnix))
         .replace(RE_CATCHUP_STOP, String(stopUnix))
         .replace(RE_CATCHUP_LUTC, String(lutcUnix))
+        .replace(RE_CATCHUP_NOW, String(nowUnix))
         .replace(RE_CATCHUP_DURATION, String(durationSec))
         .replace(RE_CATCHUP_OFFSET, String(offsetSec));
     }
@@ -2522,6 +2635,7 @@ class VideoPlayer {
       hlsInstance.on(window.Hls.Events.MANIFEST_PARSED, () => {
         if (this.hls !== hlsInstance) return;
         this._inFlightLoad = false;
+        this._catchupContinuationInFlight = false;
         this._buildLevelHeightCache(hlsInstance.levels || []);
         if (this._hlsIsCatchup && this.video) {
           try {
@@ -2533,6 +2647,17 @@ class VideoPlayer {
           this.ensureWebAudioPipeline();
         }
         this.safePlayWithUnmute();
+      });
+
+      hlsInstance.on(window.Hls.Events.LEVEL_LOADED, (event, data) => {
+        if (this.hls !== hlsInstance) return;
+        if (data && data.details) {
+          this._catchupLevelLive = Boolean(data.details.live);
+          this._catchupLevelDuration =
+            typeof data.details.totalduration === 'number' && isFinite(data.details.totalduration)
+              ? data.details.totalduration
+              : 0;
+        }
       });
 
       hlsInstance.on(window.Hls.Events.AUDIO_TRACK_LOADED, () => {
@@ -2566,6 +2691,14 @@ class VideoPlayer {
 
         if (!data.fatal) {
           if (data.details === window.Hls.ErrorDetails.BUFFER_STALLED_ERROR) {
+            if (this.currentProgramme && !this.userPaused && !this._catchupContinuationInFlight) {
+              const knownDur = this._getCatchupKnownDurationSec();
+              const ct = this.video && isFinite(this.video.currentTime) ? this.video.currentTime : 0;
+              if (this._catchupLevelLive === false && knownDur > 10 && ct >= knownDur - 3.5) {
+                this.handleCatchupStreamBoundary(true);
+                return;
+              }
+            }
             this.updateProgressiveQualityByBuffer();
             this.nudgeIfBufferedAhead(true);
           } else if (data.details === window.Hls.ErrorDetails.BUFFER_SEEK_OVER_HOLE) {
@@ -2583,6 +2716,7 @@ class VideoPlayer {
         }
 
         const activeUrl = this._currentUrl || url;
+        this._catchupContinuationInFlight = false;
 
         if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
           if (this.retryCount < this.maxRetries && this.hls) {
@@ -2895,6 +3029,11 @@ class VideoPlayer {
     this.catchupOriginStartMs = 0;
     this._streamCatchupOriginMs = 0;
     this._pendingCatchupTargetMs = 0;
+    this._catchupLevelLive = null;
+    this._catchupLevelDuration = 0;
+    this._catchupContinuationInFlight = false;
+    this._catchupContinuationCount = 0;
+    this._lastCatchupContinuationMs = 0;
     this.play(this.currentChannel);
     return true;
   }
@@ -2960,6 +3099,9 @@ class VideoPlayer {
       this._nativeStarfishActive = false;
       this._isPlaying = false;
       this._inFlightLoad = false;
+      this._catchupLevelLive = null;
+      this._catchupLevelDuration = 0;
+      this._catchupContinuationInFlight = false;
       this._previewCapActive = false;
       this._sortedLevelHeights = null;
       this._cachedLevelsRef = null;
@@ -3049,6 +3191,24 @@ class VideoPlayer {
     this.catchupOriginStartMs = 0;
     this._streamCatchupOriginMs = 0;
     this._pendingCatchupTargetMs = 0;
+    this._catchupLevelLive = null;
+    this._catchupLevelDuration = 0;
+    this._catchupContinuationInFlight = false;
+    this._catchupContinuationCount = 0;
+    this._lastCatchupContinuationMs = 0;
+    if (Array.isArray(this._preconnectLru)) {
+      for (let i = 0; i < this._preconnectLru.length; i++) {
+        const entry = this._preconnectLru[i];
+        if (entry && entry.el && entry.el.parentNode) {
+          try {
+            entry.el.parentNode.removeChild(entry.el);
+          } catch (e) {}
+        }
+      }
+      this._preconnectLru = [];
+      this._preconnectLinkEl = null;
+      this._lastPreconnectOrigin = '';
+    }
   }
 
   /**
