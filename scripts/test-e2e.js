@@ -1308,97 +1308,50 @@ async function verifyAvAudioPictureAndPerfSuite(browser, webRoot, sampleM3u25, c
     assert.strictEqual(bootRes.hasStatsTimer, false);
     assert.strictEqual(bootRes.hasLoudnessTimer, false);
 
-    // 2. Audio Volume Normalization modes, Voice Boost, Zap Fade, Per-channel Trim & Reset
+    // 2. Verify Audio Normalization & Loudness Memory UI/WebAudio completely removed + OSD zapping & no red LIVE badge
     const audioRes = await page.evaluate(() => {
       window.app.openSettingsModal();
       window.app.switchSettingsTab('av');
-      const modes = [];
-      for (const m of ['gentle', 'broadcast', 'night', 'off']) {
-        document.getElementById('btn-av-norm-' + m).click();
-        modes.push(window.app.getAvPrefs().audioNormMode);
-      }
-      document.getElementById('btn-av-audioVoiceBoost').click();
-      const boostOn = window.app.getAvPrefs().audioVoiceBoost;
-      document.getElementById('btn-av-audioVoiceBoost').click();
-      const boostOff = window.app.getAvPrefs().audioVoiceBoost;
+      const normBtnsAbsent = ['off', 'gentle', 'broadcast', 'night'].every(
+        (m) => !document.getElementById('btn-av-norm-' + m)
+      );
+      const resetLoudnessAbsent = !document.getElementById('btn-reset-loudness-memory');
+      const avPrefs = window.app.getAvPrefs();
+      const hasAudioNormPref = Object.prototype.hasOwnProperty.call(avPrefs, 'audioNormMode');
+      const cmesCount = window.__cmesCount || 0;
 
-      document.getElementById('btn-av-audioZapFade').click();
-      const fadeOff = window.app.getAvPrefs().audioZapFade;
-      document.getElementById('btn-av-audioZapFade').click();
-      const fadeOn = window.app.getAvPrefs().audioZapFade;
+      // Verify no red LIVE badge on preview status & OSD, and verify OSD program zapping prev/next times
+      window.app.closeModals();
+      const previewStatusHidden = document.getElementById('preview-playing-status').classList.contains('hidden');
+      window.app.enterFullscreen();
+      window.app.showOSD();
+      const osdLiveHidden = document.getElementById('osd-live-badge').classList.contains('hidden');
+      window.app.navigate('right');
+      const prevTimeAfterZap = (document.getElementById('osd-epg-prev-time') || {}).textContent || '';
+      const nextTimeAfterZap = (document.getElementById('osd-epg-next-time') || {}).textContent || '';
+      window.app.exitFullscreen();
 
-      // Suspended AudioContext / native playback safety guard check
-      const player = window.app.player;
-      const cmesBeforeGuard = window.__cmesCount;
-      const prevNative = player._isNativePlayback;
-      const prevGraphReady = player._webAudioGraphReady;
-      const prevAudioCtx = player._audioCtx;
-      const prevMediaSrc = player._mediaSourceNode;
-
-      player._webAudioGraphReady = false;
-      player._mediaSourceNode = null;
-      player._isNativePlayback = true;
-      player.setAvPrefs({ audioNormMode: 'broadcast', audioVoiceBoost: true });
-      const ensureNativeRes = player.ensureWebAudioPipeline();
-      const cmesAfterNative = window.__cmesCount;
-
-      player._isNativePlayback = false;
-      player._audioCtx = { state: 'suspended' };
-      const ensureSuspendedRes = player.ensureWebAudioPipeline();
-      const cmesAfterSuspended = window.__cmesCount;
-
-      player._isNativePlayback = prevNative;
-      player._webAudioGraphReady = prevGraphReady;
-      player._audioCtx = prevAudioCtx;
-      player._mediaSourceNode = prevMediaSrc;
-
-      // Per-channel trim -6dB -> updates applyEffectiveVolume() & persists in zenplay_channel_loudness_v1
-      player.setAvPrefs({ audioNormMode: 'off', audioVoiceBoost: false });
-      document.getElementById('btn-av-trim--6').click();
-      const volAtMinus6 = player.video.volume;
-      const savedLoudRaw = localStorage.getItem('zenplay_channel_loudness_v1');
-      const savedLoud = savedLoudRaw ? JSON.parse(savedLoudRaw) : {};
-      const chId = window.app.selectedChannel.id;
-      const trimPersistedMinus6 = savedLoud.trim ? savedLoud.trim[chId] : null;
-
-      // +6dB trim persists cleanly
-      document.getElementById('btn-av-trim-6').click();
-      const trimPersistedPlus6 = player.getChannelVolumeTrim(chId);
-
-      // Reset loudness memory clears trim & learned and restores effective volume 1.0
-      document.getElementById('btn-reset-loudness-memory').click();
-      const trimAfterReset = player.getChannelVolumeTrim(chId);
-      const volAfterReset = player.video.volume;
-
+      window.app.openSettingsModal();
+      window.app.switchSettingsTab('av');
       return {
-        modes,
-        boostOn,
-        boostOff,
-        fadeOff,
-        fadeOn,
-        cmesBeforeGuard,
-        ensureNativeRes,
-        cmesAfterNative,
-        ensureSuspendedRes,
-        cmesAfterSuspended,
-        volAtMinus6,
-        trimPersistedMinus6,
-        trimPersistedPlus6,
-        trimAfterReset,
-        volAfterReset
+        normBtnsAbsent,
+        resetLoudnessAbsent,
+        hasAudioNormPref,
+        cmesCount,
+        previewStatusHidden,
+        osdLiveHidden,
+        prevTimeAfterZap,
+        nextTimeAfterZap
       };
     });
-    assert.deepStrictEqual(audioRes.modes, ['gentle', 'broadcast', 'night', 'off']);
-    assert(audioRes.boostOn === true && audioRes.boostOff === false, 'audioVoiceBoost toggle failed');
-    assert(audioRes.fadeOff === false && audioRes.fadeOn === true, 'audioZapFade toggle failed');
-    assert.strictEqual(audioRes.ensureNativeRes, false, 'Native playback ensureWebAudioPipeline must return false');
-    assert.strictEqual(audioRes.cmesAfterNative, audioRes.cmesBeforeGuard, 'Native playback must NEVER attach createMediaElementSource');
-    assert.strictEqual(audioRes.ensureSuspendedRes, false, 'Suspended AudioContext ensureWebAudioPipeline must return false');
-    assert.strictEqual(audioRes.cmesAfterSuspended, audioRes.cmesBeforeGuard, 'Suspended AudioContext must NEVER attach createMediaElementSource');
-    assert(audioRes.volAtMinus6 >= 0.48 && audioRes.volAtMinus6 <= 0.53, '-6dB trim must attenuate video.volume to ~0.501, got ' + audioRes.volAtMinus6);
-    assert.strictEqual(audioRes.trimPersistedMinus6, -6, '-6dB trim must persist in zenplay_channel_loudness_v1');
-    assert.strictEqual(audioRes.trimPersistedPlus6, 6, '+6dB trim must persist');
-    assert(audioRes.trimAfterReset === 0 && audioRes.volAfterReset === 1, 'resetLoudnessMemory must restore 0dB trim & volume 1.0');
+    assert.strictEqual(audioRes.normBtnsAbsent, true, 'All #btn-av-norm-* buttons must be removed');
+    assert.strictEqual(audioRes.resetLoudnessAbsent, true, '#btn-reset-loudness-memory must be removed');
+    assert.strictEqual(audioRes.hasAudioNormPref, false, 'audioNormMode must be removed from getAvPrefs()');
+    assert.strictEqual(audioRes.cmesCount, 0, 'Native <video> audio must never call createMediaElementSource');
+    assert.strictEqual(audioRes.previewStatusHidden, true, '#preview-playing-status must be hidden when not in Catch-Up');
+    assert.strictEqual(audioRes.osdLiveHidden, true, '#osd-live-badge must be hidden when not in Catch-Up/Paused/Seeking');
+    assert(!audioRes.prevTimeAfterZap.includes('undefined'), '#osd-epg-prev-time must not contain undefined: ' + audioRes.prevTimeAfterZap);
+    assert(!audioRes.nextTimeAfterZap.includes('undefined'), '#osd-epg-next-time must not contain undefined: ' + audioRes.nextTimeAfterZap);
 
     // 3. Picture presets, manual calibration (custom), aspect ratio, crisp, quality caps, latency, memory & Stream Stats
     const picQualRes = await page.evaluate(() => {
