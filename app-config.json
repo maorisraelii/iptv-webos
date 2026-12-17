@@ -1,7 +1,7 @@
 {
-  "version": "5.9.0",
+  "version": "5.9.1",
   "channel": "stable",
-  "remoteAppUrl": "https://gist.githubusercontent.com/maorisraelii/b4408ca1c31143ed2f50164629f53f1c/raw/ota-manifest.json",
+  "remoteAppUrl": "https://raw.githubusercontent.com/maorisraelii/iptv-webos/main/ota-manifest.json",
   "timeoutMs": 2500,
   "description": "Configuration for IPTV Live TV player on LG webOS & Android TV."
 }

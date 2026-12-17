@@ -2139,9 +2139,7 @@ async function runTests() {
             window.app.switchSettingsTab('av');
             document.getElementById('btn-av-pic-vivid').click();
             const avVividOk = document.getElementById('tv-video').style.filter.indexOf('saturate(1.25)') !== -1;
-            document.getElementById('btn-av-trim--3').click();
-            const avTrimOk = window.app.player.getChannelVolumeTrim(window.app.selectedChannel.id) === -3;
-            document.getElementById('btn-reset-loudness-memory').click();
+            const avNormAbsent = !document.getElementById('btn-av-trim--3') && !document.getElementById('btn-reset-loudness-memory');
             document.getElementById('btn-reset-av-prefs').click();
             const avResetOk = window.app.getAvPrefs().picturePreset === 'original' && document.getElementById('tv-video').style.filter === '';
             window.app.closeModals();
@@ -2156,12 +2154,12 @@ async function runTests() {
               isEmerald,
               isResetClean,
               avVividOk,
-              avTrimOk,
+              avNormAbsent,
               avResetOk
             };
           });
           assert(otaUiRes.hasTabBtn && otaUiRes.hasTabPanel && otaUiRes.hasAvTabBtn && otaUiRes.hasAvTabPanel && otaUiRes.hasStatsBadge && otaUiRes.hasOffBadge, tag + ' OTA missing injected UI/AV DOM: ' + JSON.stringify(otaUiRes));
-          assert(otaUiRes.isMinimal && otaUiRes.isEmerald && otaUiRes.isResetClean && otaUiRes.avVividOk && otaUiRes.avTrimOk && otaUiRes.avResetOk, tag + ' OTA Appearance/AV controls failed: ' + JSON.stringify(otaUiRes));
+          assert(otaUiRes.isMinimal && otaUiRes.isEmerald && otaUiRes.isResetClean && otaUiRes.avVividOk && otaUiRes.avNormAbsent && otaUiRes.avResetOk, tag + ' OTA Appearance/AV controls failed: ' + JSON.stringify(otaUiRes));
 
           assert.strictEqual(pageErrors.length, 0, tag + ' OTA cold boot pageerrors: ' + pageErrors.join('; '));
           assert.strictEqual(consoleErrors.length, 0, tag + ' OTA cold boot console errors: ' + consoleErrors.join('; '));
@@ -2197,8 +2195,8 @@ async function runTests() {
             const colorBarHidden = document.documentElement.classList.contains('ui-hide-color-bar');
             document.getElementById('btn-reset-ui-prefs').click();
             window.app.switchSettingsTab('av');
-            document.getElementById('btn-av-norm-gentle').click();
-            const avNormOk = window.app.getAvPrefs().audioNormMode === 'gentle';
+            document.getElementById('btn-av-pic-cinema').click();
+            const avPicOk = window.app.getAvPrefs().picturePreset === 'cinema' && !document.getElementById('btn-av-norm-gentle');
             document.getElementById('btn-reset-av-prefs').click();
             window.app.closeModals();
             return {
@@ -2210,12 +2208,12 @@ async function runTests() {
               hasAvPanel,
               hasStatsBadge,
               colorBarHidden,
-              avNormOk
+              avPicOk
             };
           });
           assert.strictEqual(liveRes.domRows, 4, tag + ' live OTA install lost channels');
           assert.strictEqual(liveRes.runningVer, otaManifest.version, tag + ' live OTA did not activate version');
-          assert(liveRes.hasAppTab && liveRes.hasAppPanel && liveRes.hasAvTab && liveRes.hasAvPanel && liveRes.hasStatsBadge && liveRes.colorBarHidden && liveRes.avNormOk, tag + ' live OTA did not inject functional Appearance+AV tabs & stats badge');
+          assert(liveRes.hasAppTab && liveRes.hasAppPanel && liveRes.hasAvTab && liveRes.hasAvPanel && liveRes.hasStatsBadge && liveRes.colorBarHidden && liveRes.avPicOk, tag + ' live OTA did not inject functional Appearance+AV tabs & stats badge');
           assert.strictEqual(pageErrors.length, 0, tag + ' live OTA pageerrors: ' + pageErrors.join('; '));
           assert.strictEqual(consoleErrors.length, 0, tag + ' live OTA console errors: ' + consoleErrors.join('; '));
           await page.close();
