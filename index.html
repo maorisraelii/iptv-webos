@@ -2,7 +2,14 @@
 <html lang="he" dir="rtl">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=1920, user-scalable=no">
+  <meta id="app-viewport-meta" name="viewport" content="width=1920, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Live TV">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#060912">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icon.png">
   <title>Live TV - IPTV</title>
   <script>
     (function () {
@@ -29,6 +36,29 @@
         if (isAndroidTv) {
           doc.classList.add('platform-androidtv');
           window.__IPTV_IS_ANDROID_TV = true;
+        }
+        var isPhoneHost = Boolean(
+          window.AndroidTvHost &&
+          typeof window.AndroidTvHost.isPhoneDevice === 'function' &&
+          window.AndroidTvHost.isPhoneDevice()
+        );
+        var isMobilePhoneUa = /iPhone|iPod|Android.*Mobile|Mobile/i.test(ua);
+        var isNarrowTouch =
+          !isWebOS &&
+          (!isAndroidTv || isPhoneHost) &&
+          typeof window.matchMedia === 'function' &&
+          window.matchMedia('(max-width: 900px)').matches &&
+          ('ontouchstart' in window || (navigator && navigator.maxTouchPoints > 0));
+        if (isPhoneHost || (!isWebOS && !isAndroidTv && (isMobilePhoneUa || isNarrowTouch))) {
+          doc.classList.add('mobile-phone-ui');
+          window.__IPTV_IS_MOBILE_PHONE = true;
+          var vpMeta = document.getElementById('app-viewport-meta');
+          if (vpMeta) {
+            vpMeta.setAttribute(
+              'content',
+              'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover'
+            );
+          }
         }
         if (loc.search && /[?&]safeMode=1(?:&|#|$)/.test(loc.search)) {
           doc.classList.add('safe-mode');
@@ -562,7 +592,7 @@
 
   <!-- Shared Video Player Surface (Floats inside #preview-frame in Browse Mode, expands 100% in Fullscreen) -->
   <div id="video-surface" class="video-surface preview-mode">
-    <video id="tv-video" playsinline autoplay></video>
+    <video id="tv-video" playsinline webkit-playsinline="true" autoplay></video>
 
     <!-- Preview Mode Corner Hint -->
     <div id="preview-fullscreen-badge" class="preview-fullscreen-badge">
@@ -612,7 +642,7 @@
         </div>
         <span id="active-category-title" class="header-view-label">כל הערוצים</span>
         <span id="channel-list-count" class="header-count-pill">0 ערוצים</span>
-        <span id="header-version-badge" class="header-version-pill">v6.0.0</span>
+        <span id="header-version-badge" class="header-version-pill">v6.1.0</span>
       </div>
 
       <div class="header-left">
@@ -770,7 +800,7 @@
             <span id="osd-live-badge" class="osd-live-tag hidden"></span>
             <span id="osd-channel-category" class="osd-quality-tag">HD</span>
             <span id="osd-vod-badge" class="channel-vod-badge hidden">VOD 7d</span>
-            <span id="osd-version-badge" class="osd-version-tag">v6.0.0</span>
+            <span id="osd-version-badge" class="osd-version-tag">v6.1.0</span>
           </div>
 
           <!-- OSD EPG Current Programme with Start & End Time -->
@@ -808,7 +838,7 @@
           <!-- OSD Remote Legend Line & Active Version Info -->
           <div class="osd-sub-line">
             <span id="osd-remote-hint" class="osd-hint"><strong>▲▼</strong> ערוצים • <strong>◀▶</strong> דפדוף בתוכניות • <strong>OK</strong> פאוז/נגן • <strong>אדום</strong> סטארט אובר • <strong>צהוב</strong> מדריך • <strong>כחול</strong> כל הפרקים</span>
-            <span id="osd-footer-version" class="osd-footer-ver">גרסה v6.0.0</span>
+            <span id="osd-footer-version" class="osd-footer-ver">גרסה v6.1.0</span>
           </div>
         </div>
 
@@ -821,6 +851,19 @@
           <button id="btn-osd-episodes" class="osd-episodes-btn focusable" type="button" title="כל פרקי התוכנית מהשבוע האחרון (כחול / E)"><span class="color-badge badge-blue"></span><span>כל הפרקים</span></button>
           <button id="btn-osd-exit-fullscreen" class="osd-exit-btn focusable" type="button" title="חזרה לרשימת הערוצים (ESC)">✕ חזרה לרשימה</button>
         </div>
+      </div>
+
+      <!-- Mobile Touch Fullscreen Controls (Hidden on TV, visible in html.mobile-phone-ui) -->
+      <div id="mobile-osd-touch-bar" class="mobile-osd-touch-bar">
+        <button id="btn-mob-ch-prev" class="mob-osd-btn" type="button" title="ערוץ קודם">▼ ערוץ</button>
+        <button id="btn-mob-prog-prev" class="mob-osd-btn" type="button" title="תוכנית קודמת">תוכנית קודמת</button>
+        <button id="btn-mob-rew" class="mob-osd-btn" type="button" title="15 שניות אחורה">-15s</button>
+        <button id="btn-mob-playpause" class="mob-osd-btn mob-osd-btn-primary" type="button" title="נגן / השהה">❚❚ / ▶</button>
+        <button id="btn-mob-ff" class="mob-osd-btn" type="button" title="15 שניות קדימה">+15s</button>
+        <button id="btn-mob-prog-next" class="mob-osd-btn" type="button" title="תוכנית הבאה">תוכנית הבאה</button>
+        <button id="btn-mob-startover" class="mob-osd-btn mob-osd-btn-accent" type="button" title="סטארט אובר">↺ סטארט אובר</button>
+        <button id="btn-mob-ch-next" class="mob-osd-btn" type="button" title="ערוץ הבא">▲ ערוץ</button>
+        <button id="btn-mob-exit" class="mob-osd-btn mob-osd-btn-exit" type="button" title="יציאה ממסך מלא">✕ יציאה</button>
       </div>
     </div>
   </div>
@@ -875,6 +918,26 @@
       <span id="hint-blue-label">כל הפרקים</span>
     </div>
   </footer>
+
+  <!-- Mobile Portrait Bottom Navigation Bar (Hidden on TV, visible in html.mobile-phone-ui) -->
+  <nav id="mobile-bottom-nav" class="mobile-bottom-nav" aria-label="ניווט מובייל">
+    <button id="btn-mob-nav-channels" class="mob-nav-btn active" type="button" data-mob-nav="channels">
+      <span class="mob-nav-ico">📺</span>
+      <span class="mob-nav-lbl">ערוצים</span>
+    </button>
+    <button id="btn-mob-nav-vod" class="mob-nav-btn" type="button" data-mob-nav="vod">
+      <span class="mob-nav-ico">🎬</span>
+      <span class="mob-nav-lbl">VOD 7 ימים</span>
+    </button>
+    <button id="btn-mob-nav-search" class="mob-nav-btn" type="button" data-mob-nav="search">
+      <span class="mob-nav-ico">🔍</span>
+      <span class="mob-nav-lbl">חיפוש</span>
+    </button>
+    <button id="btn-mob-nav-settings" class="mob-nav-btn" type="button" data-mob-nav="settings">
+      <span class="mob-nav-ico">⚙</span>
+      <span class="mob-nav-lbl">הגדרות</span>
+    </button>
+  </nav>
 
   <!-- 7-Day Channel Program Guide Modal (Opened via Yellow Button) -->
   <div id="guide-modal" class="modal-backdrop hidden">
@@ -2057,7 +2120,7 @@
             <div class="about-app-icon">TV</div>
             <div class="about-title-col" style="flex:1;">
               <div class="about-app-name">Live TV — LG webOS Broadcast Player</div>
-              <div id="about-version-text" class="about-app-version">גרסה v6.0.0 • גרסה מאוחדת (קלאסי + Apple Liquid Glass) • עדכוני OTA פעילים</div>
+              <div id="about-version-text" class="about-app-version">גרסה v6.1.0 • גרסה מאוחדת (קלאסי + Apple Liquid Glass) • עדכוני OTA פעילים</div>
             </div>
             <div class="about-header-actions">
               <button id="btn-open-issue-report" class="btn-tv-secondary focusable" style="margin-left:10px;">דווח על תקלה (שלח לוג)</button>

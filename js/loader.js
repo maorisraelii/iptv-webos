@@ -74,6 +74,16 @@ if (typeof window !== 'undefined' && !window.__ZENPLAY_BOOT_TS) {
     try {
       var docEl = document.documentElement;
       if (!docEl) return;
+      if (
+        (docEl.classList && docEl.classList.contains('mobile-phone-ui')) ||
+        window.__IPTV_IS_MOBILE_PHONE
+      ) {
+        if (lastAppliedZoom !== '' || docEl.style.zoom) {
+          lastAppliedZoom = '';
+          docEl.style.zoom = '';
+        }
+        return;
+      }
       var w = window.innerWidth || docEl.clientWidth || 0;
       if (w <= 0 || w === lastViewportW) return;
       lastViewportW = w;

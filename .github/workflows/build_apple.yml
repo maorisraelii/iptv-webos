@@ -1,0 +1,105 @@
+name: Build Apple IPAs (iOS & tvOS)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'apple/**'
+      - 'appinfo.json'
+      - '.github/workflows/build_apple.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apple:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: apple
+        run: xcodegen generate
+
+      - name: Build unsigned iOS app
+        working-directory: apple
+        run: |
+          xcodebuild \
+            -project IPTVLiveTV.xcodeproj \
+            -scheme IPTVLiveTV-iOS \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/ios \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            clean build
+
+      - name: Package IPTV-Live-iOS.ipa
+        run: |
+          mkdir -p dist/ios/Payload
+          cp -R apple/build/ios/Build/Products/Release-iphoneos/IPTVLiveTV.app dist/ios/Payload/
+          (cd dist/ios && zip -qry ../../IPTV-Live-iOS.ipa Payload)
+
+      - name: Build unsigned tvOS app
+        working-directory: apple
+        run: |
+          xcodebuild \
+            -project IPTVLiveTV.xcodeproj \
+            -scheme IPTVLiveTV-tvOS \
+            -configuration Release \
+            -destination 'generic/platform=tvOS' \
+            -derivedDataPath build/tvos \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            clean build
+
+      - name: Package IPTV-Live-tvOS.ipa
+        run: |
+          mkdir -p dist/tvos/Payload
+          cp -R apple/build/tvos/Build/Products/Release-appletvos/IPTVLiveTV-tvOS.app dist/tvos/Payload/
+          (cd dist/tvos && zip -qry ../../IPTV-Live-tvOS.ipa Payload)
+
+      - name: Upload iOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: IPTV-Live-iOS-IPA
+          path: IPTV-Live-iOS.ipa
+
+      - name: Upload tvOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: IPTV-Live-tvOS-IPA
+          path: IPTV-Live-tvOS.ipa
+
+      - name: Attach IPAs to GitHub Release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TARGET_TAG="v$(python3 -c "import json; print(json.load(open('appinfo.json'))['version'])")"
+          for i in $(seq 1 18); do
+            if gh release view "$TARGET_TAG" >/dev/null 2>&1; then
+              break
+            fi
+            echo "Waiting for release $TARGET_TAG ($i/18)..."
+            sleep 10
+          done
+          if gh release view "$TARGET_TAG" >/dev/null 2>&1; then
+            gh release upload "$TARGET_TAG" IPTV-Live-iOS.ipa IPTV-Live-tvOS.ipa --clobber
+          else
+            LATEST_TAG=$(gh release list --limit 1 --json tagName -q '.[0].tagName')
+            if [ -n "$LATEST_TAG" ]; then
+              gh release upload "$LATEST_TAG" IPTV-Live-iOS.ipa IPTV-Live-tvOS.ipa --clobber
+            fi
+          fi
+          if gh release view "beta-latest" >/dev/null 2>&1; then
+            gh release upload "beta-latest" IPTV-Live-iOS.ipa IPTV-Live-tvOS.ipa --clobber
+          fi

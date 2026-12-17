@@ -1,0 +1,68 @@
+name: IPTVLiveTV
+options:
+  bundleIdPrefix: com.iptv.livetv
+  deploymentTarget:
+    iOS: "16.0"
+    tvOS: "16.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "6.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGNING_ALLOWED: NO
+    CODE_SIGNING_REQUIRED: NO
+
+targets:
+  IPTVLiveTV-iOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: Shared
+      - path: iOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.iptv.livetv.ios
+        PRODUCT_NAME: IPTVLiveTV
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: "IPTV Live TV"
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+    info:
+      path: iOS/Info.plist
+      properties:
+        CFBundleDevelopmentRegion: he
+        CFBundleLocalizations:
+          - he
+          - en
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        UIBackgroundModes:
+          - audio
+
+  IPTVLiveTV-tvOS:
+    type: application
+    platform: tvOS
+    sources:
+      - path: Shared
+      - path: tvOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.iptv.livetv.tvos
+        PRODUCT_NAME: IPTVLiveTV-tvOS
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: "IPTV Live TV"
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+    info:
+      path: tvOS/Info.plist
+      properties:
+        CFBundleDevelopmentRegion: he
+        CFBundleLocalizations:
+          - he
+          - en
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
