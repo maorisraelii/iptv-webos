@@ -4623,6 +4623,7 @@ class IPTVApp {
 
   scheduleAutoFullscreen() {
     this.cancelAutoFullscreen();
+    if (this.isMobilePhoneMode()) return;
     if (this.mode !== 'BROWSE' || this.focusArea !== 'channels') return;
     if (this.isModalOpen() || this.isSafeMode()) return;
     if (!Array.isArray(this.visibleChannels) || this.visibleChannels.length === 0) return;
@@ -5226,6 +5227,8 @@ class IPTVApp {
       this.applyPerfPrefs(true);
       this.initRemote();
       this.initClock();
+      this._syncMobilePhoneUiClass();
+      this.initMobileTouchUI();
       this.bindDOMEvents();
       this._bindGlobalActivityListeners();
       this._startSleepMonitor();
@@ -5296,6 +5299,7 @@ class IPTVApp {
           if (w === this._lastWindowW && h === this._lastWindowH) return;
           this._lastWindowW = w;
           this._lastWindowH = h;
+          this._syncMobilePhoneUiClass();
           this.invalidatePreviewRectCache();
           this.invalidateChannelListMetrics();
           this.invalidateModalNavCache();
@@ -8330,6 +8334,16 @@ class IPTVApp {
     this.mode = 'FULLSCREEN';
     this.isSurfing = false;
     this._resetOsdProgramZap();
+    if (
+      this.isMobilePhoneMode() &&
+      typeof window !== 'undefined' &&
+      window.AndroidTvHost &&
+      typeof window.AndroidTvHost.setOrientationLock === 'function'
+    ) {
+      try {
+        window.AndroidTvHost.setOrientationLock('landscape');
+      } catch (e) {}
+    }
     this.endSeekHold();
     this._activeSeekSpeedLabel = '';
     clearTimeout(this._seekBadgeClearTimer);
@@ -8376,6 +8390,16 @@ class IPTVApp {
       this.mode = 'BROWSE';
       this.isSurfing = false;
       this._resetOsdProgramZap();
+      if (
+        this.isMobilePhoneMode() &&
+        typeof window !== 'undefined' &&
+        window.AndroidTvHost &&
+        typeof window.AndroidTvHost.setOrientationLock === 'function'
+      ) {
+        try {
+          window.AndroidTvHost.setOrientationLock('unspecified');
+        } catch (e) {}
+      }
       this.focusArea = 'channels';
       this.endSeekHold();
       this._activeSeekSpeedLabel = '';
@@ -10644,6 +10668,155 @@ class IPTVApp {
   /* --------------------------------------------------------------------------
      DOM Event Bindings
      -------------------------------------------------------------------------- */
+
+  isMobilePhoneMode() {
+    if (typeof window === 'undefined') return false;
+    if (
+      window.AndroidTvHost &&
+      typeof window.AndroidTvHost.isPhoneDevice === 'function' &&
+      window.AndroidTvHost.isPhoneDevice()
+    ) {
+      return true;
+    }
+    if (this.isWebOSPlatform()) return false;
+    const isPhoneHost = Boolean(
+      window.AndroidTvHost &&
+      typeof window.AndroidTvHost.isPhoneDevice === 'function' &&
+      window.AndroidTvHost.isPhoneDevice()
+    );
+    if (this.isAndroidTvPlatform() && !isPhoneHost) return false;
+    const ua = (navigator && navigator.userAgent) ? navigator.userAgent : '';
+    if (/iPhone|iPod|Android.*Mobile|Mobile/i.test(ua)) return true;
+    const isNarrow = window.innerWidth > 0 && window.innerWidth <= 900;
+    const hasTouch = 'ontouchstart' in window || (navigator && navigator.maxTouchPoints > 0);
+    return Boolean(isNarrow && hasTouch);
+  }
+
+  _syncMobilePhoneUiClass() {
+    if (typeof document === 'undefined' || !document.documentElement) return;
+    const isPhone = this.isMobilePhoneMode();
+    document.documentElement.classList.toggle('mobile-phone-ui', isPhone);
+    window.__IPTV_IS_MOBILE_PHONE = isPhone;
+    const vpMeta = document.getElementById('app-viewport-meta');
+    if (vpMeta && isPhone) {
+      const targetContent = 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover';
+      if (vpMeta.getAttribute('content') !== targetContent) {
+        vpMeta.setAttribute('content', targetContent);
+      }
+    }
+  }
+
+  initMobileTouchUI() {
+    if (typeof document === 'undefined' || this._mobileTouchBound) return;
+    this._mobileTouchBound = true;
+
+    const mobNavBtns = document.querySelectorAll('#mobile-bottom-nav [data-mob-nav]');
+    for (let i = 0; i < mobNavBtns.length; i++) {
+      mobNavBtns[i].addEventListener('click', () => {
+        const target = mobNavBtns[i].getAttribute('data-mob-nav');
+        for (let j = 0; j < mobNavBtns.length; j++) {
+          mobNavBtns[j].classList.toggle('active', mobNavBtns[j] === mobNavBtns[i]);
+        }
+        if (target === 'channels') {
+          if (this.isModalOpen()) this.closeModals();
+          if (this.mode === 'FULLSCREEN') this.exitFullscreen();
+          this.focusChannelList();
+        } else if (target === 'vod') {
+          this.openGuideModal('vod');
+        } else if (target === 'search') {
+          this.openSearchModal();
+        } else if (target === 'settings') {
+          this.openSettingsModal();
+        }
+      });
+    }
+
+    const bindBtn = (id, fn) => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          fn();
+        });
+      }
+    };
+    bindBtn('btn-mob-playpause', () => {
+      this.togglePlayPause();
+      this.showOSD();
+    });
+    bindBtn('btn-mob-rew', () => this.seekAndShowOSD(-15));
+    bindBtn('btn-mob-ff', () => this.seekAndShowOSD(15));
+    bindBtn('btn-mob-startover', () => {
+      if (
+        this._osdZappingProgram &&
+        Array.isArray(this._osdProgList) &&
+        this._osdProgIndex >= 0 &&
+        this._osdProgIndex < this._osdProgList.length
+      ) {
+        this.selectCurrent();
+      } else {
+        this.onRedButton();
+      }
+    });
+    bindBtn('btn-mob-prog-prev', () => {
+      const isLtr = document.documentElement.dir === 'ltr';
+      this.navigate(isLtr ? 'left' : 'right');
+    });
+    bindBtn('btn-mob-prog-next', () => {
+      const isLtr = document.documentElement.dir === 'ltr';
+      this.navigate(isLtr ? 'right' : 'left');
+    });
+    bindBtn('btn-mob-ch-prev', () => this.changeChannelByOffset(-1));
+    bindBtn('btn-mob-ch-next', () => this.changeChannelByOffset(1));
+    bindBtn('btn-mob-exit', () => this.exitFullscreen());
+
+    const videoSurface = document.getElementById('video-surface');
+    if (videoSurface) {
+      let lastTapMs = 0;
+      let lastTapSide = '';
+      let singleTapTimer = null;
+
+      videoSurface.addEventListener('click', (e) => {
+        if (!this.isMobilePhoneMode()) return;
+        if (e.target && e.target.closest && e.target.closest('button')) return;
+
+        if (this.mode === 'BROWSE') {
+          this.enterFullscreen();
+          return;
+        }
+        if (this.mode !== 'FULLSCREEN') return;
+
+        const rect = videoSurface.getBoundingClientRect();
+        const relX = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5;
+        const side = relX < 0.3 ? 'left' : (relX > 0.7 ? 'right' : 'center');
+        const now = Date.now();
+
+        if (side !== 'center' && side === lastTapSide && (now - lastTapMs) < 280) {
+          clearTimeout(singleTapTimer);
+          singleTapTimer = null;
+          lastTapMs = 0;
+          const isLtr = document.documentElement.dir === 'ltr';
+          const seekDir = side === 'left' ? (isLtr ? -1 : 1) : (isLtr ? 1 : -1);
+          this.seekAndShowOSD(seekDir * 15);
+          return;
+        }
+
+        lastTapMs = now;
+        lastTapSide = side;
+        clearTimeout(singleTapTimer);
+        singleTapTimer = setTimeout(() => {
+          singleTapTimer = null;
+          if (this.mode !== 'FULLSCREEN') return;
+          if (this.isOsdVisible()) {
+            this.hideOSD();
+          } else {
+            if (this.selectedChannel) this.updateOSD(this.selectedChannel, false);
+            this.showOSD();
+          }
+        }, 230);
+      });
+    }
+  }
 
   bindDOMEvents() {
     // Delegated click & passive scroll listeners on #channel-list (zero per-row listeners!)
