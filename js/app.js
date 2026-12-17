@@ -10684,7 +10684,7 @@ class IPTVApp {
       typeof window.AndroidTvHost.isPhoneDevice === 'function' &&
       window.AndroidTvHost.isPhoneDevice()
     );
-    if (this.isAndroidTvPlatform() && !isPhoneHost) return false;
+    if (this.isAndroidTvWebView() && !isPhoneHost) return false;
     const ua = (navigator && navigator.userAgent) ? navigator.userAgent : '';
     if (/iPhone|iPod|Android.*Mobile|Mobile/i.test(ua)) return true;
     const isNarrow = window.innerWidth > 0 && window.innerWidth <= 900;
@@ -10697,6 +10697,9 @@ class IPTVApp {
     const isPhone = this.isMobilePhoneMode();
     document.documentElement.classList.toggle('mobile-phone-ui', isPhone);
     window.__IPTV_IS_MOBILE_PHONE = isPhone;
+    if (isPhone) {
+      document.documentElement.style.zoom = '';
+    }
     const vpMeta = document.getElementById('app-viewport-meta');
     if (vpMeta && isPhone) {
       const targetContent = 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover';
