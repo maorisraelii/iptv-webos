@@ -3606,7 +3606,6 @@ html[dir="ltr"] #btn-run-perf-boost {
 #perf-settle-options,
 #perf-prevcap-options,
 #perf-nativehls-options,
-#perf-audiodsp-options,
 #perf-epgdays-options,
 #perf-logos-options,
 #perf-gpuflat-options {
@@ -3619,7 +3618,6 @@ html[dir="ltr"] #btn-run-perf-boost {
 #turbo-preset-options > .perf-option-btn,
 #perf-hold-options > .perf-option-btn,
 #perf-nativehls-options > .perf-option-btn,
-#perf-audiodsp-options > .perf-option-btn,
 #perf-gpuflat-options > .perf-option-btn {
   width: 49%;
 }

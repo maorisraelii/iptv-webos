@@ -29,7 +29,6 @@ const TURBO_PRESETS = {
     previewSettleMs: 280,
     previewMaxHeight: 480,
     preferNativeHls: 'off',
-    audioDspBypass: 'on',
     epgHorizonDays: 4,
     logoLoadMode: 'throttled',
     gpuFlatMode: 'on'
@@ -40,7 +39,6 @@ const TURBO_PRESETS = {
     previewSettleMs: 450,
     previewMaxHeight: 480,
     preferNativeHls: 'off',
-    audioDspBypass: 'on',
     epgHorizonDays: 2,
     logoLoadMode: 'monogram',
     gpuFlatMode: 'on'
@@ -51,7 +49,6 @@ const TURBO_PRESETS = {
     previewSettleMs: 150,
     previewMaxHeight: 0,
     preferNativeHls: 'off',
-    audioDspBypass: 'off',
     epgHorizonDays: 7,
     logoLoadMode: 'eager',
     gpuFlatMode: 'off'
@@ -98,7 +95,6 @@ const DEFAULT_UI_PREFS = {
 };
 
 const DEFAULT_AV_PREFS = {
-  audioZapFade: true,
   videoQualityMode: 'smart',
   streamLatencyMode: 'standard',
   memorySaverMode: 'auto',
@@ -1028,7 +1024,7 @@ class IPTVApp {
     this.saveAvPrefs(fresh);
     const applied = this.applyAvPrefs(true);
     if (!silent) {
-      this.showToast('הגדרות תמונה וסאונד אופסו לברירת המחדל ✓');
+      this.showToast('הגדרות תמונה ווידאו אופסו לברירת המחדל ✓');
     }
     return applied;
   }
@@ -1147,7 +1143,7 @@ class IPTVApp {
     }
 
     if (!silent) {
-      this.showToast('הגדרות תמונה וסאונד עודכנו ✓');
+      this.showToast('הגדרות תמונה ווידאו עודכנו ✓');
     }
     return prefs;
   }
@@ -1165,7 +1161,6 @@ class IPTVApp {
       previewSettleMs: isWebOSUa ? 280 : 150,
       previewMaxHeight: isWebOSUa ? 720 : 0,
       preferNativeHls: 'off',
-      audioDspBypass: 'off',
       epgHorizonDays: 7,
       logoLoadMode: 'throttled',
       gpuFlatMode: isWebOSUa ? 'on' : 'off'
@@ -1202,7 +1197,6 @@ class IPTVApp {
       virtualListMode: { auto: 1, always: 1, off: 1 },
       fastHoldMode: { on: 1, off: 1 },
       preferNativeHls: { on: 1, off: 1 },
-      audioDspBypass: { on: 1, off: 1 },
       logoLoadMode: { throttled: 1, monogram: 1, eager: 1 },
       gpuFlatMode: { on: 1, off: 1 }
     };
@@ -1374,7 +1368,6 @@ class IPTVApp {
         this.player.setWebosPerfConfig({
           preferNativeHls: prefs.preferNativeHls === 'on',
           previewMaxHeight: prefs.previewMaxHeight,
-          audioDspBypass: prefs.audioDspBypass === 'on',
           enableHlsWorker: true,
           lowRamBuffer: prefs.turboPreset === 'ultra_low_ram' || prefs.turboPreset === 'webos_turbo',
           zapCoalesceMs: prefs.fastHoldMode === 'on' ? 65 : 0,
@@ -1562,17 +1555,6 @@ class IPTVApp {
           '<button id="btn-perf-nativehls-off" class="perf-option-btn focusable" type="button" data-perf-pref="preferNativeHls" data-perf-value="off">' +
             '<span class="perf-opt-title">HLS.js תמיד</span>' +
             '<span class="perf-opt-sub">שליטה מלאה בבאפר ואיכות מדורגת</span>' +
-          '</button>' +
-        '</div>' +
-        '<p class="perf-desc">עיבוד שמע חומרתי מול Web Audio DSP:</p>' +
-        '<div class="perf-options-grid" id="perf-audiodsp-options">' +
-          '<button id="btn-perf-audiodsp-on" class="perf-option-btn focusable" type="button" data-perf-pref="audioDspBypass" data-perf-value="on">' +
-            '<span class="perf-opt-title">עקיפת DSP שמע לחיסכון במעבד</span>' +
-            '<span class="perf-opt-sub">שליטת ווליום ישירה בחומרה ללא גרף Web Audio</span>' +
-          '</button>' +
-          '<button id="btn-perf-audiodsp-off" class="perf-option-btn focusable" type="button" data-perf-pref="audioDspBypass" data-perf-value="off">' +
-            '<span class="perf-opt-title">נרמול שמע מלא</span>' +
-            '<span class="perf-opt-sub">מאפשר קומפרסור והדגשת דיבור לפי לשונית הסאונד</span>' +
           '</button>' +
         '</div>' +
         '<p class="perf-desc">טווח שמירת היסטוריית EPG בזיכרון (RAM):</p>' +
@@ -2721,7 +2703,7 @@ class IPTVApp {
       avTabBtn.id = 'tab-btn-av';
       avTabBtn.className = 'settings-tab-btn focusable';
       avTabBtn.setAttribute('data-settings-tab', 'av');
-      avTabBtn.textContent = 'תמונה וסאונד';
+      avTabBtn.textContent = 'תמונה ווידאו';
       if (tabAbout && tabAbout.parentNode === tabsBar) {
         tabsBar.insertBefore(avTabBtn, tabAbout);
       } else if (appTabBtn && appTabBtn.parentNode === tabsBar) {
@@ -2731,7 +2713,7 @@ class IPTVApp {
       }
     }
     if (avTabBtn) {
-      avTabBtn.textContent = 'תמונה וסאונד';
+      avTabBtn.textContent = 'תמונה ווידאו';
       if (avTabBtn.dataset && avTabBtn.dataset.avBound !== '1') {
         avTabBtn.dataset.avBound = '1';
         avTabBtn.addEventListener('click', () => this.switchSettingsTab('av'));
@@ -2867,7 +2849,7 @@ class IPTVApp {
       } else {
         settingsCard.appendChild(avPanel);
       }
-    } else if (avPanel && !document.getElementById('av-audio-norm-options')) {
+    } else if (avPanel && !document.getElementById('av-quality-options')) {
       avPanel.innerHTML = this._getAvTabHTML();
     }
 

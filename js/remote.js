@@ -367,17 +367,7 @@ class RemoteController {
       } else if (video.volume < 1.0) {
         video.volume = 1.0;
       }
-      let pipelineReady = true;
-      if (typeof this.app.player.resumeAudioPipeline === 'function') {
-        const avPrefs = typeof this.app.getAvPrefs === 'function' ? this.app.getAvPrefs() : null;
-        if (!avPrefs || avPrefs.audioNormMode !== 'off' || avPrefs.audioVoiceBoost) {
-          this.app.player.resumeAudioPipeline();
-          if (this.app.player._audioCtx && this.app.player._audioCtx.state === 'suspended') {
-            pipelineReady = false;
-          }
-        }
-      }
-      if (!video.muted && pipelineReady) {
+      if (!video.muted) {
         this._audioUnlocked = true;
       }
     }

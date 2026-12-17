@@ -174,7 +174,6 @@
         window.__IPTV_UI_PREFS = uiPrefs;
 
         var defaultAvPrefs = {
-          audioZapFade: true,
           videoQualityMode: 'smart',
           streamLatencyMode: 'standard',
           memorySaverMode: 'auto',
@@ -239,7 +238,6 @@
           previewSettleMs: isWebOSUa ? 280 : 150,
           previewMaxHeight: isWebOSUa ? 720 : 0,
           preferNativeHls: 'off',
-          audioDspBypass: 'off',
           epgHorizonDays: 7,
           logoLoadMode: 'throttled',
           gpuFlatMode: isWebOSUa ? 'on' : 'off'
@@ -259,7 +257,6 @@
                 perfPrefs.previewSettleMs = 280;
                 perfPrefs.previewMaxHeight = 480;
                 perfPrefs.preferNativeHls = 'on';
-                perfPrefs.audioDspBypass = 'on';
                 perfPrefs.epgHorizonDays = 4;
                 perfPrefs.logoLoadMode = 'throttled';
                 perfPrefs.gpuFlatMode = 'on';
@@ -269,7 +266,6 @@
                 perfPrefs.previewSettleMs = 450;
                 perfPrefs.previewMaxHeight = 480;
                 perfPrefs.preferNativeHls = 'on';
-                perfPrefs.audioDspBypass = 'on';
                 perfPrefs.epgHorizonDays = 2;
                 perfPrefs.logoLoadMode = 'monogram';
                 perfPrefs.gpuFlatMode = 'on';
@@ -279,7 +275,6 @@
                 perfPrefs.previewSettleMs = 150;
                 perfPrefs.previewMaxHeight = 0;
                 perfPrefs.preferNativeHls = 'off';
-                perfPrefs.audioDspBypass = 'off';
                 perfPrefs.epgHorizonDays = 7;
                 perfPrefs.logoLoadMode = 'eager';
                 perfPrefs.gpuFlatMode = 'off';
@@ -288,7 +283,6 @@
                 virtualListMode: { auto: 1, always: 1, off: 1 },
                 fastHoldMode: { on: 1, off: 1 },
                 preferNativeHls: { on: 1, off: 1 },
-                audioDspBypass: { on: 1, off: 1 },
                 logoLoadMode: { throttled: 1, monogram: 1, eager: 1 },
                 gpuFlatMode: { on: 1, off: 1 }
               };
@@ -949,7 +943,7 @@
           <button id="tab-btn-performance" class="settings-tab-btn focusable" data-settings-tab="performance">נושא ובאפר</button>
           <button id="tab-btn-turbo" class="settings-tab-btn focusable" data-settings-tab="turbo">⚡ ביצועים</button>
           <button id="tab-btn-appearance" class="settings-tab-btn focusable" data-settings-tab="appearance">עיצוב וממשק</button>
-          <button id="tab-btn-av" class="settings-tab-btn focusable" data-settings-tab="av">תמונה וסאונד</button>
+          <button id="tab-btn-av" class="settings-tab-btn focusable" data-settings-tab="av">תמונה ווידאו</button>
           <button id="tab-btn-about" class="settings-tab-btn focusable" data-settings-tab="about">אודות</button>
         </div>
         <button class="modal-close-btn focusable" data-action="close-modal">✕ סגור</button>
@@ -1313,17 +1307,6 @@
             <button id="btn-perf-nativehls-off" class="perf-option-btn focusable" type="button" data-perf-pref="preferNativeHls" data-perf-value="off">
               <span class="perf-opt-title">HLS.js תמיד</span>
               <span class="perf-opt-sub">שליטה מלאה בבאפר ואיכות מדורגת</span>
-            </button>
-          </div>
-          <p class="perf-desc">עיבוד שמע חומרתי מול Web Audio DSP:</p>
-          <div class="perf-options-grid" id="perf-audiodsp-options">
-            <button id="btn-perf-audiodsp-on" class="perf-option-btn focusable" type="button" data-perf-pref="audioDspBypass" data-perf-value="on">
-              <span class="perf-opt-title">עקיפת DSP שמע לחיסכון במעבד</span>
-              <span class="perf-opt-sub">שליטת ווליום ישירה בחומרה ללא גרף Web Audio</span>
-            </button>
-            <button id="btn-perf-audiodsp-off" class="perf-option-btn focusable" type="button" data-perf-pref="audioDspBypass" data-perf-value="off">
-              <span class="perf-opt-title">נרמול שמע מלא</span>
-              <span class="perf-opt-sub">מאפשר קומפרסור והדגשת דיבור לפי לשונית הסאונד</span>
             </button>
           </div>
           <p class="perf-desc">טווח שמירת היסטוריית EPG בזיכרון (RAM):</p>
