@@ -494,8 +494,8 @@ img.channel-logo,
 }
 
 .channel-title {
-  font-size: 24px;
-  font-weight: 800;
+  font-size: 23px;
+  font-weight: 900;
   color: #ffffff;
   white-space: nowrap;
   overflow: hidden;
@@ -503,8 +503,8 @@ img.channel-logo,
   unicode-bidi: plaintext;
   text-align: right;
   flex-shrink: 0;
-  max-width: 48%;
-  margin-left: 12px;
+  max-width: 44%;
+  margin-left: 10px;
 }
 
 #search-results-list .channel-title {
@@ -513,9 +513,10 @@ img.channel-logo,
 }
 
 .channel-epg-sub {
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 600;
-  color: var(--accent-text);
+  color: var(--text-secondary);
+  padding-right: 10px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1253,12 +1254,14 @@ html:not(.tv-platform):not(.webos-device) .program-strip-item:hover .strip-item-
   position: absolute;
   top: 14px;
   left: 14px;
-  background-color: #d97706;
-  color: #ffffff;
+  background-color: #f59e0b;
+  color: #0f172a;
   font-size: 18px;
-  font-weight: 800;
-  padding: 5px 14px;
-  border-radius: 9px;
+  font-weight: 900;
+  padding: 6px 15px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.40);
   z-index: 6;
   pointer-events: none;
 }
@@ -1289,15 +1292,17 @@ html:not(.tv-platform):not(.webos-device) .program-strip-item:hover .strip-item-
 
 .video-loader {
   position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  background-color: rgba(6, 9, 18, 0.68);
+  background-color: rgba(6, 9, 18, 0.74);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  padding: 18px 28px;
   color: #ffffff;
   z-index: 5;
 }
@@ -1589,7 +1594,7 @@ html:not(.tv-platform):not(.webos-device) .program-strip-item:hover .strip-item-
 }
 
 .osd-progress-track {
-  height: 7px;
+  height: 10px;
   border-radius: 999px;
   width: 100%;
   max-width: none;
@@ -1896,10 +1901,12 @@ html[dir="ltr"] body > #numeric-zap-preview {
 .color-hint {
   display: flex;
   align-items: center;
-  font-size: 19px;
+  font-size: 16px;
   font-weight: 600;
   color: #cbd5e1;
-  margin: 0 18px;
+  margin: 0 12px;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
 }
 
@@ -1907,11 +1914,15 @@ html[dir="ltr"] body > #numeric-zap-preview {
   background-color: rgba(148, 163, 184, 0.14);
   border: 1px solid var(--border-strong);
   color: #ffffff;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 800;
-  padding: 2px 10px;
+  padding: 2px 9px;
   border-radius: 6px;
   margin-left: 8px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  direction: ltr;
+  unicode-bidi: isolate;
 }
 
 .color-badge {
@@ -2257,6 +2268,7 @@ html[dir="ltr"] #vod-search-input {
 .guide-day-tab.active-day {
   background-color: rgba(245, 158, 11, 0.22);
   border-color: #f59e0b;
+  border-right: 4px solid var(--primary-bright);
   color: #fef08a;
 }
 
@@ -3838,8 +3850,31 @@ html[dir="ltr"] #btn-run-perf-boost {
 
 .kb-key.focused,
 .kb-key:hover {
-  background-color: var(--primary-accent);
+  background-color: #ffffff;
   border-color: #ffffff;
+  color: #0f172a;
+}
+
+/* Phase 2 10-foot UX Polish: Declutter preview card, Bidi isolation, Guide live accent */
+html:not(.ui-hide-program-strip) #channel-details-card .epg-prev-next-bar {
+  display: none;
+}
+
+#btn-card-full-guide {
+  display: none;
+}
+
+#preview-epg-time,
+#osd-epg-time,
+#preview-epg-prev-time,
+#preview-epg-next-time,
+#osd-epg-prev-time,
+#osd-epg-next-time {
+  unicode-bidi: isolate;
+}
+
+.guide-prog-item.status-live {
+  border-right: 4px solid var(--primary-bright);
 }
 
 .settings-status-box {

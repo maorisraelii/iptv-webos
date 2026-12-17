@@ -7464,7 +7464,7 @@ class IPTVApp {
     this._setOsdText(
       'hintRed',
       els.hintRedLabel,
-      activeCatchupProg ? 'יציאה מסטארט אובר (לחי)' : 'סטארט אובר (מההתחלה)'
+      activeCatchupProg ? 'חזרה לחי' : 'סטארט אובר'
     );
 
     const epgData = this.epg ? this.epg.getNowNext(channel) : null;
@@ -7489,6 +7489,9 @@ class IPTVApp {
       const startStr = zappedProg.startStr || (this.epg && pStart ? this.epg.formatTime(pStart) : '--:--');
       const stopStr = zappedProg.stopStr || (this.epg && pStop ? this.epg.formatTime(pStop) : '--:--');
       const pct = isPast ? 100 : (isFuture ? 0 : Math.min(100, Math.max(0, Math.round(((nowMs - pStart) / Math.max(1, pStop - pStart)) * 100))));
+      const remMin = (!isPast && !isFuture && pStop > nowMs) ? Math.max(0, Math.ceil((pStop - nowMs) / 60000)) : -1;
+      const remText = remMin > 0 ? ('  •  נותרו ' + remMin + ' דק׳') : (remMin === 0 ? '  •  מסתיים כעת' : '');
+      const isEndingSoon = remMin >= 0 && remMin <= 5;
 
       if (els.epgBadge) {
         const badgeLabel = isPast ? 'שודרה • OK לסטארט אובר' : (isFuture ? 'ישודר בהמשך' : 'משודר כעת • OK לסטארט אובר');
@@ -7501,11 +7504,15 @@ class IPTVApp {
         }
       }
       this._setOsdText('title', els.title, zappedProg.title);
-      this._setOsdText('time', els.time, dayPrefix + startStr + ' - ' + stopStr);
+      this._setOsdText('time', els.time, dayPrefix + startStr + ' - ' + stopStr + remText);
       const pctStr = pct + '%';
       if (els.prog && cache.pct !== pctStr) {
         cache.pct = pctStr;
         els.prog.style.width = pctStr;
+      }
+      if (els.prog && cache.endingSoon !== isEndingSoon) {
+        cache.endingSoon = isEndingSoon;
+        els.prog.classList.toggle('ending-soon', isEndingSoon);
       }
       this._setOsdText('desc', els.desc, zappedProg.desc || 'אין תקציר זמין עבור תוכנית זו.');
     } else if (activeCatchupProg) {
@@ -7535,6 +7542,10 @@ class IPTVApp {
         cache.pct = pctStr;
         els.prog.style.width = pctStr;
       }
+      if (els.prog && cache.endingSoon !== false) {
+        cache.endingSoon = false;
+        els.prog.classList.remove('ending-soon');
+      }
       this._setOsdText('desc', els.desc, activeCatchupProg.desc || (epgData && epgData.current ? epgData.current.desc : ''));
     } else if (epgData && epgData.current) {
       if (els.epgBadge) {
@@ -7544,12 +7555,23 @@ class IPTVApp {
           els.epgBadge.classList.remove('is-past', 'is-future', 'is-catchup');
         }
       }
+      const curStopMs = typeof epgData.current.stopMs === 'number' ? epgData.current.stopMs : epgData.current.stop;
+      const remMin = (typeof curStopMs === 'number' && isFinite(curStopMs))
+        ? Math.max(0, Math.ceil((curStopMs - Date.now()) / 60000))
+        : -1;
+      const remText = remMin > 0 ? ('  •  נותרו ' + remMin + ' דק׳') : (remMin === 0 ? '  •  מסתיים כעת' : '');
+      const isEndingSoon = remMin >= 0 && remMin <= 5;
+
       this._setOsdText('title', els.title, epgData.current.title);
-      this._setOsdText('time', els.time, epgData.current.startStr + ' - ' + epgData.current.stopStr);
+      this._setOsdText('time', els.time, epgData.current.startStr + ' - ' + epgData.current.stopStr + remText);
       const pctStr = epgData.current.progressPercent + '%';
       if (els.prog && cache.pct !== pctStr) {
         cache.pct = pctStr;
         els.prog.style.width = pctStr;
+      }
+      if (els.prog && cache.endingSoon !== isEndingSoon) {
+        cache.endingSoon = isEndingSoon;
+        els.prog.classList.toggle('ending-soon', isEndingSoon);
       }
       this._setOsdText('desc', els.desc, epgData.current.desc);
     }
