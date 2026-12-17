@@ -9,7 +9,9 @@
  */
 const NORM_BRACKETS_RE = /\[[^\]]*\]/g;
 const NORM_PARENS_RE = /\([^)]*\)/g;
+const NORM_PLUS_RE = /(\d)\s*\+/g;
 const NORM_NOISE_RE = /\b(?:1080p|720p|576p|480p|4k|uhd|fhd|hd|sd|hevc|h265|h264|israel|il|tv|channel|ch)\b/gi;
+const NORM_HE_LIVE_RE = /(?:בשידור\s*חי|שידור\s*חי)/g;
 const NORM_HE_CH_RE = /ערוץ/g;
 const NORM_STRIP_RE = /[^a-z0-9\u0590-\u05fe]+/g;
 const VOD_NIQQUD_RE = /[\u0591-\u05C7]/g;
@@ -32,22 +34,27 @@ const CHANNEL_SYNONYMS = {
   'kan11': 'kan11',
   'channel11': 'kan11',
   '11כאןשידורחי': 'kan11',
+  'כאן11שידורחי': 'kan11',
   '11': 'kan11',
   'קשת12': 'keshet12',
   'קשת': 'keshet12',
   'keshet12': 'keshet12',
   'channel12': 'keshet12',
   '12שידורחי': 'keshet12',
+  'קשת12שידורחי': 'keshet12',
   '12': 'keshet12',
   'רשת13': 'reshet13',
   'רשת': 'reshet13',
   'reshet13': 'reshet13',
   'channel13': 'reshet13',
+  '13שידורחי': 'reshet13',
+  'רשת13שידורחי': 'reshet13',
   '13': 'reshet13',
   'עכשיו14': 'now14',
   'now14': 'now14',
   'channel14': 'now14',
   '14שידורחי': 'now14',
+  'עכשיו14שידורחי': 'now14',
   '14': 'now14',
   'kanchinuchit23': 'kanchinuchit',
   'kanchinuchit': 'kanchinuchit',
@@ -81,6 +88,7 @@ const CHANNEL_SYNONYMS = {
   '5sport': 'sport5',
   'sport5': 'sport5',
   '5plus': 'sport5plus',
+  'ספורט5plus': 'sport5plus',
   'ספורט5פלוס': 'sport5plus',
   '5stars': 'sport5stars',
   'ספורט5סטארס': 'sport5stars',
@@ -140,6 +148,21 @@ class EPGService {
     this.loadedUrls = [];
     this.isLoading = false;
     this.lastUpdatedMs = 0;
+    this._loadSeq = 0;
+    this._activeCacheKeyUrl = '';
+    this._pendingCallbacks = [];
+    this._activeAbortController = null;
+    this._updateListeners = new Set();
+    this._retryTimer = null;
+    this._retryAttempt = 0;
+    this._watchdogTimer = null;
+    this._lastDayKey = this._getLocalDayKey(Date.now());
+    this._lastAutoHealTriggerMs = 0;
+    this._lastLoadParams = null;
+    this._onlineListenerBound = null;
+    this.FETCH_TIMEOUT_MS = 20000;
+    this.RETRY_BACKOFF_MS = [15000, 30000, 60000, 120000, 300000];
+    this.MAX_RETRY_BACKOFF_MS = 600000;
     this.MAX_PAST_DAYS = 7;
     this.MAX_PARSE_PAST_DAYS = 8;
     this.MAX_PARSE_FUTURE_DAYS = 4;
@@ -169,6 +192,12 @@ class EPGService {
     if (!this._guideByDaysCache) this._guideByDaysCache = new Map();
     if (!this._seriesBaseTitleCache) this._seriesBaseTitleCache = new Map();
     if (!this._titleInternMap) this._titleInternMap = new Map();
+    if (!this._updateListeners) this._updateListeners = new Set();
+    if (!Array.isArray(this._pendingCallbacks)) this._pendingCallbacks = [];
+    if (typeof this._loadSeq !== 'number') this._loadSeq = 0;
+    if (typeof this._retryAttempt !== 'number') this._retryAttempt = 0;
+    if (typeof this._lastAutoHealTriggerMs !== 'number') this._lastAutoHealTriggerMs = 0;
+    if (!this._lastDayKey) this._lastDayKey = this._getLocalDayKey(Date.now());
     if (typeof this._epgCacheEpoch !== 'number') this._epgCacheEpoch = 0;
     if (typeof this._skippedProgrammes !== 'number') this._skippedProgrammes = 0;
     if (typeof this._lastParseMs !== 'number') this._lastParseMs = 0;
@@ -310,7 +339,10 @@ class EPGService {
       .toLowerCase()
       .replace(NORM_BRACKETS_RE, ' ')
       .replace(NORM_PARENS_RE, ' ')
+      .replace(NORM_PLUS_RE, '$1plus')
+      .replace(/_/g, ' ')
       .replace(NORM_NOISE_RE, ' ')
+      .replace(NORM_HE_LIVE_RE, ' ')
       .replace(NORM_HE_CH_RE, ' ')
       .replace(NORM_STRIP_RE, '')
       .trim();
@@ -397,16 +429,153 @@ class EPGService {
     return url + sep + 'v=' + Math.floor(Date.now() / 600000);
   }
 
+  _getLocalDayKey(ms) {
+    const d = new Date(typeof ms === 'number' && isFinite(ms) ? ms : Date.now());
+    return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+  }
+
+  onUpdate(fn) {
+    if (typeof fn !== 'function') return () => {};
+    this._ensureRuntimeCaches();
+    this._updateListeners.add(fn);
+    return () => this.offUpdate(fn);
+  }
+
+  offUpdate(fn) {
+    if (this._updateListeners && typeof fn === 'function') {
+      this._updateListeners.delete(fn);
+    }
+  }
+
+  _notifyUpdate(detail) {
+    const payload = detail && typeof detail === 'object' ? Object.assign({}, detail) : {};
+    if (payload.channelCount === undefined) payload.channelCount = this.programmesByChannel.size;
+    if (payload.updatedAt === undefined) payload.updatedAt = this.lastUpdatedMs || 0;
+    if (payload.hasLiveCoverage === undefined) payload.hasLiveCoverage = this.hasLiveCoverage(Date.now());
+
+    if (this._updateListeners && this._updateListeners.size > 0) {
+      this._updateListeners.forEach((fn) => {
+        try {
+          fn(payload);
+        } catch (e) {
+          console.warn('EPG onUpdate listener error:', e);
+        }
+      });
+    }
+
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      try {
+        let evt = null;
+        if (typeof CustomEvent === 'function') {
+          evt = new CustomEvent('epg:updated', { detail: payload });
+        } else if (typeof document !== 'undefined' && typeof document.createEvent === 'function') {
+          evt = document.createEvent('CustomEvent');
+          evt.initCustomEvent('epg:updated', false, false, payload);
+        }
+        if (evt) window.dispatchEvent(evt);
+      } catch (e) {}
+    }
+  }
+
+  _clearRetryTimer() {
+    if (this._retryTimer) {
+      clearTimeout(this._retryTimer);
+      this._retryTimer = null;
+    }
+  }
+
+  _scheduleRetryRefresh(reason) {
+    this._clearRetryTimer();
+    if (!this._lastLoadParams || !this._lastLoadParams.urls || this._lastLoadParams.urls.length === 0) {
+      return;
+    }
+    const schedule = Array.isArray(this.RETRY_BACKOFF_MS) && this.RETRY_BACKOFF_MS.length > 0
+      ? this.RETRY_BACKOFF_MS
+      : [15000, 30000, 60000, 120000, 300000];
+    const idx = Math.min(this._retryAttempt, schedule.length - 1);
+    const delayMs = this._retryAttempt >= schedule.length
+      ? (this.MAX_RETRY_BACKOFF_MS || 600000)
+      : schedule[idx];
+    this._retryAttempt++;
+    this._retryTimer = setTimeout(() => {
+      this._retryTimer = null;
+      if (this.isLoading || !this._lastLoadParams) return;
+      this.loadEPG(this._lastLoadParams.urls, null, true, null);
+    }, delayMs);
+  }
+
+  _ensureWatchdog() {
+    if (typeof window === 'undefined') return;
+    if (!this._onlineListenerBound && typeof window.addEventListener === 'function') {
+      this._onlineListenerBound = () => {
+        if (!this.isLoading && this._lastLoadParams && (!this.lastUpdatedMs || !this.hasLiveCoverage(Date.now()))) {
+          this._retryAttempt = 0;
+          this.loadEPG(this._lastLoadParams.urls, null, true, null);
+        }
+      };
+      window.addEventListener('online', this._onlineListenerBound);
+    }
+    if (this._watchdogTimer) return;
+    this._watchdogTimer = setInterval(() => {
+      this._checkFreshnessAndRollover();
+    }, 60000);
+  }
+
+  _checkFreshnessAndRollover() {
+    const nowMs = Date.now();
+    const curDayKey = this._getLocalDayKey(nowMs);
+    const dayRolledOver = this._lastDayKey && curDayKey !== this._lastDayKey;
+    if (dayRolledOver) {
+      this._lastDayKey = curDayKey;
+      this._ensureRuntimeCaches();
+      this._invalidateQueryCaches();
+      if (this._syntheticScheduleCache) this._syntheticScheduleCache.clear();
+      this._notifyUpdate({ reason: 'day-rollover' });
+    }
+
+    if (this.isLoading || !this._lastLoadParams) return;
+
+    const ttlHours = this.getCacheTtlHours();
+    const refreshHours = ttlHours > 0 ? Math.min(ttlHours, 6) : 1;
+    const ageMs = this.lastUpdatedMs > 0 ? nowMs - this.lastUpdatedMs : Infinity;
+    const isStale = ageMs < 0 || ageMs >= refreshHours * 3600000 || !this.hasLiveCoverage(nowMs);
+
+    if ((dayRolledOver || isStale) && nowMs - (this._lastAutoHealTriggerMs || 0) >= 60000) {
+      this._triggerAutoHeal(dayRolledOver ? 'day-rollover' : 'ttl-stale');
+    }
+  }
+
+  _triggerAutoHeal(reason) {
+    const nowMs = Date.now();
+    if (this.isLoading || !this._lastLoadParams) return;
+    if (nowMs - (this._lastAutoHealTriggerMs || 0) < 60000) return;
+    this._lastAutoHealTriggerMs = nowMs;
+    this.loadEPG(this._lastLoadParams.urls, null, true, null);
+  }
+
+  destroy() {
+    this._clearRetryTimer();
+    if (this._watchdogTimer) {
+      clearInterval(this._watchdogTimer);
+      this._watchdogTimer = null;
+    }
+    if (typeof window !== 'undefined' && this._onlineListenerBound && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('online', this._onlineListenerBound);
+      this._onlineListenerBound = null;
+    }
+    this._abortActiveFetch();
+    if (this._updateListeners) this._updateListeners.clear();
+  }
+
   hasLiveCoverage(nowMs) {
     const refMs = typeof nowMs === 'number' && isFinite(nowMs) ? nowMs : Date.now();
-    const minStopMs = refMs - 3600000;
     const maxStartMs = refMs + 6 * 3600000;
     let found = false;
     this.programmesByChannel.forEach((list, chId) => {
       if (found || !chId || chId.indexOf('gen_') === 0 || !Array.isArray(list)) return;
       for (let i = 0; i < list.length; i++) {
         const p = list[i];
-        if (p && p.startMs <= maxStartMs && p.stopMs > minStopMs) {
+        if (p && p.startMs <= maxStartMs && p.stopMs > refMs) {
           found = true;
           return;
         }
@@ -439,12 +608,14 @@ class EPGService {
 
       const nowMs = Date.now();
       const ttlHours = this.getCacheTtlHours();
-      const ageMs = nowMs - (data.updatedAt || 0);
-      const isExpired = ttlHours > 0 && ageMs > ttlHours * 3600000;
+      const rawUpdatedAt = typeof data.updatedAt === 'number' && isFinite(data.updatedAt) ? data.updatedAt : 0;
+      const ageMs = nowMs - rawUpdatedAt;
+      // Treat clock skew (updatedAt > 5 min in future), ttlHours === 0, or exceeded TTL as expired
+      const isExpired = rawUpdatedAt <= 0 || ageMs < -300000 || ttlHours === 0 || ageMs > ttlHours * 3600000;
 
       // Stale data is infinitely better than an empty screen.
       // Load into memory regardless of expiration, but trigger immediate background refresh if expired.
-      this.lastUpdatedMs = isExpired ? 0 : (data.updatedAt || 0);
+      this.lastUpdatedMs = isExpired ? 0 : rawUpdatedAt;
 
       this._ensureRuntimeCaches();
       this.programmesByChannel.clear();
@@ -454,31 +625,39 @@ class EPGService {
       this._invalidateQueryCaches();
 
       let latestStopMs = 0;
+      let matchedTargetCount = 0;
+      const hasTargetFilter = Boolean(this.targetChannelKeys && this.targetChannelKeys.size > 0);
       for (let i = 0; i < data.entries.length; i++) {
         const entry = data.entries[i];
+        if (!Array.isArray(entry)) continue;
         const chId = entry[0];
         const rawList = entry[1];
-        if (!chId || chId.indexOf('gen_') === 0 || !Array.isArray(rawList)) continue;
-        const progs = new Array(rawList.length);
+        if (!chId || typeof chId !== 'string' || chId.indexOf('gen_') === 0 || !Array.isArray(rawList)) continue;
+        const progs = [];
         for (let j = 0; j < rawList.length; j++) {
           const p = rawList[j];
+          if (!p || typeof p.s !== 'number' || typeof p.e !== 'number' || !isFinite(p.s) || !isFinite(p.e) || p.e <= p.s) {
+            continue;
+          }
           if (p.e > latestStopMs) latestStopMs = p.e;
-          progs[j] = {
+          progs.push({
             id: chId + '_' + p.s,
-            title: p.t,
-            desc: p.d,
+            title: this._internTitle(p.t),
+            desc: p.d || '',
             startMs: p.s,
             stopMs: p.e
-          };
+          });
         }
-        this.programmesByChannel.set(chId, progs);
+        if (progs.length === 0) continue;
+        this.programmesByChannel.set(chId, this._sortDedupeProgrammes(progs));
         this.registerChannelAlias(chId, chId);
-      }
-
-      // If cached data has NO programme covering Date.now() (latestStopMs < Date.now() or no live coverage),
-      // force immediate background network refresh (ageMs >= 20 * 60 * 1000).
-      if (latestStopMs < nowMs || !this.hasLiveCoverage(nowMs)) {
-        this.lastUpdatedMs = 0;
+        if (hasTargetFilter) {
+          const lowerId = chId.toLowerCase();
+          const normId = this.normalizeChannelKey(chId);
+          if (this.targetChannelKeys.has(lowerId) || (normId && this.targetChannelKeys.has(normId))) {
+            matchedTargetCount++;
+          }
+        }
       }
 
       if (Array.isArray(data.aliases)) {
@@ -486,8 +665,21 @@ class EPGService {
           const pair = data.aliases[i];
           if (pair && pair[0] && pair[1]) {
             this.registerChannelAlias(pair[0], pair[1]);
+            if (hasTargetFilter && matchedTargetCount === 0) {
+              const lowerA = String(pair[0]).toLowerCase();
+              const normA = this.normalizeChannelKey(String(pair[0]));
+              if (this.targetChannelKeys.has(lowerA) || (normA && this.targetChannelKeys.has(normA))) {
+                matchedTargetCount++;
+              }
+            }
           }
         }
+      }
+
+      // If cached data has NO live coverage, NO valid programmes, or 0 target-channel matches,
+      // force immediate background network refresh.
+      if (this.programmesByChannel.size === 0 || latestStopMs < nowMs || !this.hasLiveCoverage(nowMs) || (hasTargetFilter && matchedTargetCount === 0)) {
+        this.lastUpdatedMs = 0;
       }
 
       this._purgeSyntheticChannels();
@@ -560,14 +752,19 @@ class EPGService {
     } catch (e) {
       console.warn('saveToLocalCache storage error, attempting minimal compaction:', e);
       try {
+        const nowMin = Date.now() - 2 * 3600000;
         const minimalEntries = [];
         this.programmesByChannel.forEach((list, chId) => {
-          if (!chId || chId.indexOf('gen_') === 0) return;
-          const active = list.slice(0, 15);
-          minimalEntries.push([
-            chId,
-            active.map((p) => ({ t: p.title, d: '', s: p.startMs, e: p.stopMs }))
-          ]);
+          if (!chId || chId.indexOf('gen_') === 0 || !Array.isArray(list) || list.length === 0) return;
+          const startIdx = this._findLowerBoundStartMs(list, nowMin);
+          const fromIdx = startIdx > 0 ? startIdx - 1 : 0;
+          const active = list.slice(fromIdx, fromIdx + 12);
+          if (active.length > 0) {
+            minimalEntries.push([
+              chId,
+              active.map((p) => ({ t: p.title, d: '', s: p.startMs, e: p.stopMs }))
+            ]);
+          }
         });
         localStorage.setItem(
           this.EPG_CACHE_KEY,
@@ -585,6 +782,8 @@ class EPGService {
   clearCache() {
     try {
       this._ensureRuntimeCaches();
+      this._clearRetryTimer();
+      this._retryAttempt = 0;
       localStorage.removeItem(this.EPG_CACHE_KEY);
       this.programmesByChannel.clear();
       this.programmes = this.programmesByChannel;
@@ -607,7 +806,7 @@ class EPGService {
     for (let i = 0; i < channels.length; i++) {
       const ch = channels[i];
       if (!ch) continue;
-      const fields = [ch.epgId, ch.tvgName, ch.rawName, ch.name];
+      const fields = [ch.epgId, ch.tvgId, ch.tvgName, ch.rawName, ch.name];
       for (let f = 0; f < fields.length; f++) {
         const val = fields[f];
         if (!val || typeof val !== 'string') continue;
@@ -620,15 +819,42 @@ class EPGService {
     }
   }
 
+  _abortActiveFetch() {
+    if (this._activeAbortController) {
+      try {
+        this._activeAbortController.abort();
+      } catch (e) {}
+      this._activeAbortController = null;
+    }
+  }
+
+  _flushPendingCallbacks(ok) {
+    if (!Array.isArray(this._pendingCallbacks) || this._pendingCallbacks.length === 0) return;
+    const cbs = this._pendingCallbacks.slice();
+    this._pendingCallbacks.length = 0;
+    for (let i = 0; i < cbs.length; i++) {
+      try {
+        cbs[i](ok);
+      } catch (e) {}
+    }
+  }
+
   /**
    * Loads one or more XMLTV URLs (supports comma-separated strings, arrays, .xml and .xml.gz).
    * Implements Stale-While-Revalidate: serves instant cached schedule for 0-ms cold boot,
    * while continuing background network fetch to guarantee 100% freshness across all channels.
    */
   loadEPG(urlOrUrls, onComplete, forceRefresh, activeChannels) {
+    this._ensureRuntimeCaches();
+    this._ensureWatchdog();
+
+    const hadTargetFilter = Boolean(this.targetChannelKeys && this.targetChannelKeys.size > 0);
     if (activeChannels) {
       this.setTargetChannels(activeChannels);
     }
+    const hasTargetFilterNow = Boolean(this.targetChannelKeys && this.targetChannelKeys.size > 0);
+    const targetFilterAdded = !hadTargetFilter && hasTargetFilterNow;
+
     let urls = [];
     if (Array.isArray(urlOrUrls)) {
       for (let i = 0; i < urlOrUrls.length; i++) {
@@ -659,7 +885,7 @@ class EPGService {
 
     // Deduplicate URLs
     urls = Array.from(new Set(urls));
-    if (urls.length === 0 || this.isLoading) {
+    if (urls.length === 0) {
       if (onComplete) onComplete(false);
       return;
     }
@@ -681,6 +907,23 @@ class EPGService {
     const cacheKeyUrl =
       hasDefaultUrl && customUrls.length === 0 ? defaultCandidates.join('|') : urls.join('|');
 
+    // Coalesce concurrent requests instead of silently dropping callers or bricking forceRefresh
+    if (this.isLoading) {
+      if (!forceRefresh && !targetFilterAdded && this._activeCacheKeyUrl === cacheKeyUrl) {
+        if (typeof onComplete === 'function') {
+          this._pendingCallbacks.push(onComplete);
+        }
+        return;
+      }
+      this._abortActiveFetch();
+      this._loadSeq++;
+      this.isLoading = false;
+      if (this._activeCacheKeyUrl !== cacheKeyUrl) {
+        this._flushPendingCallbacks(false);
+      }
+    }
+
+    this._lastLoadParams = { urls: urls.slice(), cacheKeyUrl: cacheKeyUrl };
     this.epgUrl = customUrls.length > 0 ? customUrls[0] : defaultCandidates[0];
     this.loadedUrls = customUrls.length === 0 && hasDefaultUrl ? defaultCandidates.slice() : urls;
 
@@ -688,14 +931,22 @@ class EPGService {
     const hasCachedData = !forceRefresh && this.loadFromLocalCache(cacheKeyUrl);
     if (hasCachedData) {
       if (onComplete) onComplete(true);
-      const ageMs = Date.now() - (this.lastUpdatedMs || 0);
+      const ageMs = this.lastUpdatedMs > 0 ? Date.now() - this.lastUpdatedMs : Infinity;
       // If cache was refreshed within last 20 minutes and has live coverage, don't spam network fetch
-      if (ageMs < 20 * 60 * 1000) {
+      if (ageMs >= 0 && ageMs < 20 * 60 * 1000 && this.hasLiveCoverage(Date.now())) {
         return;
       }
     }
 
+    this._clearRetryTimer();
+    const mySeq = ++this._loadSeq;
+    this._activeCacheKeyUrl = cacheKeyUrl;
     this.isLoading = true;
+    if (typeof onComplete === 'function' && !hasCachedData) {
+      this._pendingCallbacks.push(onComplete);
+    } else if (typeof onComplete === 'function' && hasCachedData) {
+      // Cache already invoked onComplete(true); subsequent network completion will notify via onUpdate / epg:updated
+    }
 
     // Stream-parse custom EPG URLs first, then priority-ordered default live EPG fallback candidates
     let customIdx = 0;
@@ -704,16 +955,39 @@ class EPGService {
     let parsedAny = false;
 
     const finishLoad = () => {
+      if (mySeq !== this._loadSeq) return;
       const anySuccess = parsedAny && this.programmesByChannel.size > 0;
+      const hasLive = anySuccess && this.hasLiveCoverage(Date.now());
       if (anySuccess) {
         this.saveToLocalCache(cacheKeyUrl);
         this.dayBucketsCache.clear();
+        if (!hasLive) {
+          this.lastUpdatedMs = 0;
+        }
       }
       this.isLoading = false;
-      if (onComplete) onComplete(anySuccess);
+      this._activeAbortController = null;
+      this._flushPendingCallbacks(anySuccess);
+
+      if (anySuccess && hasLive) {
+        this._retryAttempt = 0;
+        this._notifyUpdate({
+          reason: forceRefresh ? 'force-refresh' : 'network-refresh',
+          sourceUrl: this.epgUrl
+        });
+      } else {
+        if (anySuccess) {
+          this._notifyUpdate({
+            reason: 'network-partial',
+            sourceUrl: this.epgUrl
+          });
+        }
+        this._scheduleRetryRefresh(anySuccess ? 'no-live-coverage' : 'fetch-failed');
+      }
     };
 
     const processNextDefault = () => {
+      if (mySeq !== this._loadSeq) return;
       if (!hasDefaultUrl || defaultIdx >= defaultCandidates.length) {
         finishLoad();
         return;
@@ -723,6 +997,7 @@ class EPGService {
       const isAppend = hasCustomParsed;
       this.fetchAndStreamParseXMLTV(fetchUrl, isAppend, true)
         .then((ok) => {
+          if (mySeq !== this._loadSeq) return;
           if (ok) {
             parsedAny = true;
             if (!hasCustomParsed) {
@@ -744,12 +1019,14 @@ class EPGService {
           processNextDefault();
         })
         .catch((err) => {
+          if (mySeq !== this._loadSeq) return;
           console.warn('EPG source warning (' + rawCandidate + '):', err);
           processNextDefault();
         });
     };
 
     const processNextCustom = () => {
+      if (mySeq !== this._loadSeq) return;
       if (customIdx >= customUrls.length) {
         processNextDefault();
         return;
@@ -758,6 +1035,7 @@ class EPGService {
       const isAppend = hasCustomParsed;
       this.fetchAndStreamParseXMLTV(u, isAppend, false)
         .then((ok) => {
+          if (mySeq !== this._loadSeq) return;
           if (ok) {
             hasCustomParsed = true;
             parsedAny = true;
@@ -765,6 +1043,7 @@ class EPGService {
           processNextCustom();
         })
         .catch((err) => {
+          if (mySeq !== this._loadSeq) return;
           console.warn('EPG source warning (' + u + '):', err);
           processNextCustom();
         });
@@ -787,23 +1066,47 @@ class EPGService {
     return true;
   }
 
+  _fetchWithTimeout(targetUrl, timeoutMs) {
+    const ms = typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : (this.FETCH_TIMEOUT_MS || 20000);
+    let controller = null;
+    if (typeof AbortController !== 'undefined') {
+      controller = new AbortController();
+      this._activeAbortController = controller;
+    }
+    let timerId = null;
+    const timeoutPromise = new Promise((_resolve, reject) => {
+      timerId = setTimeout(() => {
+        if (controller) {
+          try {
+            controller.abort();
+          } catch (e) {}
+        }
+        reject(new Error('EPG fetch timeout after ' + ms + 'ms'));
+      }, ms);
+    });
+    const fetchOpts = controller ? { signal: controller.signal } : undefined;
+    const fetchPromise = fetch(targetUrl, fetchOpts).then((res) => {
+      if (timerId) clearTimeout(timerId);
+      if (res && res.ok) return res;
+      throw new Error('EPG HTTP ' + (res ? res.status : 0));
+    }, (err) => {
+      if (timerId) clearTimeout(timerId);
+      throw err;
+    });
+    return Promise.race([fetchPromise, timeoutPromise]);
+  }
+
   fetchWithProxyFallback(url) {
-    return fetch(url)
-      .then((res) => {
-        if (res && res.ok) return res;
-        throw new Error('EPG HTTP ' + (res ? res.status : 0));
-      })
+    return this._fetchWithTimeout(url, this.FETCH_TIMEOUT_MS)
       .catch((err) => {
+        if (err && err.name === 'AbortError') {
+          throw err;
+        }
         if (!this.shouldUseAndroidProxy(url)) {
           throw err;
         }
         const proxyUrl = 'https://appassets.androidplatform.net/__proxy__?url=' + encodeURIComponent(url);
-        return fetch(proxyUrl).then((proxyRes) => {
-          if (!proxyRes || !proxyRes.ok) {
-            throw new Error('EPG HTTP ' + (proxyRes ? proxyRes.status : 0));
-          }
-          return proxyRes;
-        });
+        return this._fetchWithTimeout(proxyUrl, this.FETCH_TIMEOUT_MS);
       });
   }
 
@@ -844,8 +1147,13 @@ class EPGService {
           bytes = null;
           const decompressedStream = blob.stream().pipeThrough(ds);
           return new Response(decompressedStream).text();
-        } catch (e) {}
+        } catch (e) {
+          console.warn('EPG gzip decompression failed:', e);
+          return Promise.resolve('');
+        }
       }
+      console.warn('EPG gzip feed unsupported on this runtime without DecompressionStream:', url);
+      return Promise.resolve('');
     }
     if (typeof TextDecoder !== 'undefined') {
       const decoded = new TextDecoder('utf-8').decode(bytes);
@@ -1117,9 +1425,12 @@ class EPGService {
     if (out.indexOf('&') !== -1) {
       out = out.replace(XML_ENTITY_RE, (m, named, dec, hex) => {
         if (named) return XML_ENTITY_MAP[named] || m;
-        if (dec) return String.fromCharCode(parseInt(dec, 10));
-        if (hex) return String.fromCharCode(parseInt(hex, 16));
-        return m;
+        const cp = dec ? parseInt(dec, 10) : (hex ? parseInt(hex, 16) : NaN);
+        if (!isFinite(cp) || cp <= 0 || cp > 0x10FFFF) return m;
+        if (cp > 0xFFFF && typeof String.fromCodePoint === 'function') {
+          return String.fromCodePoint(cp);
+        }
+        return String.fromCharCode(cp);
       });
     }
     return out;
@@ -1160,6 +1471,10 @@ class EPGService {
       if (nextChar === 62 || nextChar <= 32) { // '>' or whitespace
         const gtIdx = body.indexOf('>', pos + openLen);
         if (gtIdx === -1) return '';
+        if (gtIdx > 0 && body.charCodeAt(gtIdx - 1) === 47) { // self-closing <tag .../>
+          pos = body.indexOf(open, gtIdx + 1);
+          continue;
+        }
         const closeIdx = body.indexOf('</' + tagName + '>', gtIdx + 1);
         if (closeIdx === -1) return '';
         return body.slice(gtIdx + 1, closeIdx);
@@ -1289,6 +1604,7 @@ class EPGService {
       maxAllowedTime: now + (futureDays * this.DAY_MS),
       hasFilter: Boolean(strictFilter && this.targetChannelKeys && this.targetChannelKeys.size > 0),
       matchedChannelIds: new Set(),
+      matchedChannelIdsLower: new Map(),
       progs: new Map(),
       aliasMap: new Map(),
       aliasCandidates: new Map(),
@@ -1308,9 +1624,8 @@ class EPGService {
     ctx.channelBlocks++;
     const rawId = this.extractXmlAttr(chAttrs, 'id');
     if (!rawId) return;
-    const decodedId = this.decodeXmlEntities(rawId);
-    if (!decodedId) return;
-    const chId = this._detachString(decodedId);
+    const chId = this.decodeXmlEntities(rawId);
+    if (!chId) return;
     const hasFilter = ctx.hasFilter;
     const lowerId = chId.toLowerCase();
     let isMatch = !hasFilter || this.targetChannelKeys.has(lowerId);
@@ -1331,9 +1646,8 @@ class EPGService {
           if (dnGt === -1) break;
           const dnClose = chBody.indexOf('</display-name>', dnGt + 1);
           if (dnClose === -1) break;
-          const rawDisp = this.decodeXmlEntities(chBody.slice(dnGt + 1, dnClose));
-          if (rawDisp) {
-            const dispName = this._detachString(rawDisp);
+          const dispName = this.decodeXmlEntities(chBody.slice(dnGt + 1, dnClose));
+          if (dispName) {
             displayNames.push(dispName);
             if (!isMatch && hasFilter) {
               const lowerDisp = dispName.toLowerCase();
@@ -1356,6 +1670,7 @@ class EPGService {
 
     if (isMatch) {
       ctx.matchedChannelIds.add(chId);
+      if (ctx.matchedChannelIdsLower) ctx.matchedChannelIdsLower.set(lowerId, chId);
       this.registerChannelAlias(chId, chId, ctx.aliasMap, ctx.aliasCandidates);
       for (let d = 0; d < displayNames.length; d++) {
         this.registerChannelAlias(displayNames[d], chId, ctx.aliasMap, ctx.aliasCandidates);
@@ -1367,8 +1682,14 @@ class EPGService {
     if (!rawChannel) return '';
     const decodedCh = this.decodeXmlEntities(rawChannel);
     if (!decodedCh) return '';
-    if (ctx.hasFilter && !ctx.matchedChannelIds.has(decodedCh)) {
-      const lowerChId = decodedCh.toLowerCase();
+    if (ctx.matchedChannelIds.has(decodedCh)) {
+      return decodedCh;
+    }
+    const lowerChId = decodedCh.toLowerCase();
+    if (ctx.matchedChannelIdsLower && ctx.matchedChannelIdsLower.has(lowerChId)) {
+      return ctx.matchedChannelIdsLower.get(lowerChId);
+    }
+    if (ctx.hasFilter) {
       if (!this.targetChannelKeys.has(lowerChId)) {
         const normChId = this.normalizeChannelKey(decodedCh);
         if (!(normChId && this.targetChannelKeys.has(normChId))) {
@@ -1387,8 +1708,8 @@ class EPGService {
       return;
     }
 
-    const decodedCh = this._isTargetChannelMatch(ctx, rawChannel);
-    if (!decodedCh) {
+    const channelId = this._isTargetChannelMatch(ctx, rawChannel);
+    if (!channelId) {
       ctx.skippedProgrammes++;
       return;
     }
@@ -1410,15 +1731,14 @@ class EPGService {
     const stopMs = !isNaN(rawStopMs) && rawStopMs > startMs ? rawStopMs : startMs + 3600000;
 
     const rawTitle = body ? this.extractXmlTagText(body, 'title') : '';
-    const title = this._internTitle(rawTitle ? this._detachString(this.decodeXmlEntities(rawTitle)) : 'שידור חי');
+    const title = this._internTitle(rawTitle ? this.decodeXmlEntities(rawTitle) : 'שידור חי');
     const rawDesc = body ? this.extractXmlTagText(body, 'desc') : '';
-    let desc = rawDesc ? this._detachString(this.decodeXmlEntities(rawDesc)) : '';
+    let desc = rawDesc ? this.decodeXmlEntities(rawDesc) : '';
     if (!desc && body) {
       const rawSub = this.extractXmlTagText(body, 'sub-title');
-      if (rawSub) desc = this._detachString(this.decodeXmlEntities(rawSub));
+      if (rawSub) desc = this.decodeXmlEntities(rawSub);
     }
 
-    const channelId = this._detachString(decodedCh);
     let list = ctx.progs.get(channelId);
     if (!list) {
       list = [];
@@ -1550,6 +1870,7 @@ class EPGService {
       maxAllowedTime: now + (futureDays * this.DAY_MS),
       hasFilter: Boolean(strictFilter && this.targetChannelKeys && this.targetChannelKeys.size > 0),
       matchedChannelIds: new Set(),
+      matchedChannelIdsLower: new Map(),
       progs: new Map(),
       aliasMap: new Map(),
       aliasCandidates: new Map(),
@@ -1634,6 +1955,7 @@ class EPGService {
 
               if (isMatch) {
                 ctx.matchedChannelIds.add(chId);
+                if (ctx.matchedChannelIdsLower) ctx.matchedChannelIdsLower.set(lowerId, chId);
                 this.registerChannelAlias(chId, chId, ctx.aliasMap, ctx.aliasCandidates);
                 for (let d = 0; d < displayNames.length; d++) {
                   this.registerChannelAlias(displayNames[d], chId, ctx.aliasMap, ctx.aliasCandidates);
@@ -1775,10 +2097,7 @@ class EPGService {
     try {
       this._ensureRuntimeCaches();
       this._lastParseHasLiveCoverage = false;
-      if (ctx.progs.size === 0 && ctx.aliasMap.size === 0) {
-        return false;
-      }
-      if (ctx.failed && ctx.progs.size === 0 && ctx.aliasMap.size === 0) {
+      if (ctx.accepted === 0 || ctx.progs.size === 0) {
         return false;
       }
 
@@ -1855,15 +2174,17 @@ class EPGService {
       ctx.aliasMap = null;
       ctx.aliasCandidates = null;
       ctx.matchedChannelIds = null;
+      ctx.matchedChannelIdsLower = null;
     }
   }
 
   /**
-   * Fast zero-regex XMLTV date parser returning epoch milliseconds.
-   * Supports "YYYYMMDDHHMMSS +HHMM" or "YYYYMMDDHHMM +HHMM" or without timezone.
+   * Fast zero-regex XMLTV & ISO-8601 date parser returning epoch milliseconds.
+   * Supports "YYYYMMDDHHMMSS +HHMM", "YYYYMMDDHHMM +HH:MM", "YYYYMMDDHHMMSSZ",
+   * "YYYY-MM-DDTHH:MM:SS+02:00", or without timezone (local time).
    */
   parseDateMs(str) {
-    if (!str) return NaN;
+    if (!str || typeof str !== 'string') return NaN;
     let sIdx = 0;
     let eIdx = str.length;
     while (sIdx < eIdx && str.charCodeAt(sIdx) <= 32) sIdx++;
@@ -1871,27 +2192,83 @@ class EPGService {
     const len = eIdx - sIdx;
     if (len < 12) return NaN;
 
-    const y = ((str.charCodeAt(sIdx) - 48) * 1000) + ((str.charCodeAt(sIdx + 1) - 48) * 100) + ((str.charCodeAt(sIdx + 2) - 48) * 10) + (str.charCodeAt(sIdx + 3) - 48);
-    const mo = ((str.charCodeAt(sIdx + 4) - 48) * 10) + (str.charCodeAt(sIdx + 5) - 48) - 1;
-    const d = ((str.charCodeAt(sIdx + 6) - 48) * 10) + (str.charCodeAt(sIdx + 7) - 48);
-    const h = ((str.charCodeAt(sIdx + 8) - 48) * 10) + (str.charCodeAt(sIdx + 9) - 48);
-    const min = ((str.charCodeAt(sIdx + 10) - 48) * 10) + (str.charCodeAt(sIdx + 11) - 48);
-    let sec = 0;
-    let idx = sIdx + 12;
-    if (len >= 14 && str.charCodeAt(idx) >= 48 && str.charCodeAt(idx) <= 57 && str.charCodeAt(idx + 1) >= 48 && str.charCodeAt(idx + 1) <= 57) {
-      sec = ((str.charCodeAt(idx) - 48) * 10) + (str.charCodeAt(idx + 1) - 48);
-      idx += 2;
+    const d2 = (pos) => {
+      if (pos + 1 >= eIdx) return NaN;
+      const a = str.charCodeAt(pos) - 48;
+      const b = str.charCodeAt(pos + 1) - 48;
+      return (a >= 0 && a <= 9 && b >= 0 && b <= 9) ? (a * 10 + b) : NaN;
+    };
+
+    const isIso = len >= 16 && str.charCodeAt(sIdx + 4) === 45 && str.charCodeAt(sIdx + 7) === 45;
+    let y, mo, d, h, min, sec = 0, idx;
+    if (isIso) {
+      const yHi = d2(sIdx);
+      const yLo = d2(sIdx + 2);
+      y = yHi * 100 + yLo;
+      mo = d2(sIdx + 5) - 1;
+      d = d2(sIdx + 8);
+      const sep = str.charCodeAt(sIdx + 10);
+      if (sep !== 84 && sep !== 116 && sep !== 32) return NaN; // 'T', 't', ' '
+      h = d2(sIdx + 11);
+      if (str.charCodeAt(sIdx + 13) !== 58) return NaN; // ':'
+      min = d2(sIdx + 14);
+      idx = sIdx + 16;
+      if (idx + 2 < eIdx && str.charCodeAt(idx) === 58) {
+        const sVal = d2(idx + 1);
+        if (isNaN(sVal)) return NaN;
+        sec = sVal;
+        idx += 3;
+      }
+    } else {
+      const yHi = d2(sIdx);
+      const yLo = d2(sIdx + 2);
+      y = yHi * 100 + yLo;
+      mo = d2(sIdx + 4) - 1;
+      d = d2(sIdx + 6);
+      h = d2(sIdx + 8);
+      min = d2(sIdx + 10);
+      idx = sIdx + 12;
+      if (idx + 1 < eIdx) {
+        const c0 = str.charCodeAt(idx);
+        const c1 = str.charCodeAt(idx + 1);
+        if (c0 >= 48 && c0 <= 57 && c1 >= 48 && c1 <= 57) {
+          sec = (c0 - 48) * 10 + (c1 - 48);
+          idx += 2;
+        }
+      }
+    }
+
+    if (isNaN(y) || isNaN(mo) || isNaN(d) || isNaN(h) || isNaN(min) ||
+        mo < 0 || mo > 11 || d < 1 || d > 31 || h > 23 || min > 59 || sec > 59) {
+      return NaN;
     }
 
     while (idx < eIdx && str.charCodeAt(idx) <= 32) idx++;
-    if (idx + 4 < eIdx) {
+    if (idx < eIdx) {
       const tzChar = str.charCodeAt(idx);
+      if (tzChar === 90 || tzChar === 122) { // 'Z' or 'z'
+        return Date.UTC(y, mo, d, h, min, sec);
+      }
+      if (idx + 2 < eIdx) {
+        const upper3 = str.slice(idx, idx + 3).toUpperCase();
+        if (upper3 === 'UTC' || upper3 === 'GMT') {
+          return Date.UTC(y, mo, d, h, min, sec);
+        }
+      }
       if (tzChar === 43 || tzChar === 45) { // '+' or '-'
         const sign = tzChar === 45 ? -1 : 1;
-        const tzH = ((str.charCodeAt(idx + 1) - 48) * 10) + (str.charCodeAt(idx + 2) - 48);
-        const tzM = ((str.charCodeAt(idx + 3) - 48) * 10) + (str.charCodeAt(idx + 4) - 48);
-        const offsetMs = sign * ((tzH * 60) + tzM) * 60000;
-        return Date.UTC(y, mo, d, h, min, sec) - offsetMs;
+        const tzH = d2(idx + 1);
+        if (!isNaN(tzH) && tzH <= 23) {
+          let tzM = 0;
+          let mIdx = idx + 3;
+          if (mIdx < eIdx && str.charCodeAt(mIdx) === 58) mIdx++; // optional ':'
+          if (mIdx + 1 < eIdx) {
+            const parsedM = d2(mIdx);
+            if (!isNaN(parsedM) && parsedM <= 59) tzM = parsedM;
+          }
+          const offsetMs = sign * ((tzH * 60) + tzM) * 60000;
+          return Date.UTC(y, mo, d, h, min, sec) - offsetMs;
+        }
       }
     }
 
@@ -1942,7 +2319,8 @@ class EPGService {
     this._ensureRuntimeCaches();
 
     const nowMs = Date.now();
-    const cacheKey = channel.id || channel.uid || '';
+    const baseKey = channel.id || channel.uid || '';
+    const cacheKey = baseKey ? baseKey + '|' + (channel.epgId || channel.tvgId || '') : '';
     const cachedTarget = cacheKey ? this._getChannelMatchLru(cacheKey) : undefined;
     if (cachedTarget !== undefined) {
       if (!cachedTarget) return null;
@@ -1957,6 +2335,7 @@ class EPGService {
 
     const candidates = [
       channel.epgId,
+      channel.tvgId,
       channel.tvgName,
       channel.rawName,
       channel.name,
@@ -2111,7 +2490,9 @@ class EPGService {
         return xmlList;
       }
       // If XML feed has expired past programmes, keep the past history for Start-Over / Catch-up
-      // and seamlessly append generated future programmes so current & next are always populated
+      // and seamlessly append generated future programmes so current & next are always populated,
+      // while triggering background self-healing refresh.
+      this._triggerAutoHeal('expired-channel-schedule');
       const generated = this._getCachedSyntheticSevenDaySchedule(channel);
       const futureGen = generated.filter((p) => p.startMs >= (lastProg ? lastProg.stopMs : nowMs));
       return xmlList.concat(futureGen);
@@ -2376,6 +2757,11 @@ class EPGService {
               }
             : null
         };
+      } else {
+        const lastP = xmlList[xmlList.length - 1];
+        if (lastP && lastP.stopMs <= nowMs) {
+          this._triggerAutoHeal('stale-channel-nownext');
+        }
       }
     }
 
@@ -2537,16 +2923,18 @@ class EPGService {
       return cachedDays;
     }
 
-    const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0).getTime();
+    const curYear = now.getFullYear();
+    const curMonth = now.getMonth();
+    const curDate = now.getDate();
 
     const list = this.getChannelProgrammes(channel);
     const dayNames = ['יום א׳', 'יום ב׳', 'יום ג׳', 'יום ד׳', 'יום ה׳', 'יום ו׳', 'שבת'];
     const days = [];
 
     for (let offset = 0; offset <= this.MAX_PAST_DAYS; offset++) {
-      const dayStartMs = todayMidnight - (offset * this.DAY_MS);
-      const dayEndMs = dayStartMs + this.DAY_MS;
-      const dateObj = new Date(dayStartMs);
+      const dateObj = new Date(curYear, curMonth, curDate - offset, 0, 0, 0, 0);
+      const dayStartMs = dateObj.getTime();
+      const dayEndMs = new Date(curYear, curMonth, curDate - offset + 1, 0, 0, 0, 0).getTime();
 
       const dd = ('0' + dateObj.getDate()).slice(-2);
       const mm = ('0' + (dateObj.getMonth() + 1)).slice(-2);
@@ -2615,8 +3003,12 @@ class EPGService {
     const startOffsetMs = offsetsMin[seed % offsetsMin.length] * 60000;
     const slotDurationMs = durationMinOptions[seed % durationMinOptions.length] * 60000;
 
+    const curYear = now.getFullYear();
+    const curMonth = now.getMonth();
+    const curDate = now.getDate();
+
     for (let dayOffset = this.MAX_PAST_DAYS; dayOffset >= -1; dayOffset--) {
-      const dayStartMs = todayMidnight - (dayOffset * this.DAY_MS) + startOffsetMs;
+      const dayStartMs = new Date(curYear, curMonth, curDate - dayOffset, 0, 0, 0, 0).getTime() + startOffsetMs;
       const stepMs = dayOffset <= 0 ? slotDurationMs : 7200000;
       const slotsPerDay = Math.floor(this.DAY_MS / stepMs);
 
