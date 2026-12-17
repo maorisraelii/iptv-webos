@@ -702,7 +702,7 @@
             <div class="details-title-block">
               <div class="details-badges-line">
                 <span id="preview-channel-num" class="details-ch-num">ערוץ 1</span>
-                <span id="preview-playing-status" class="details-live-pill">שידור חי</span>
+                <span id="preview-playing-status" class="details-live-pill hidden"></span>
                 <span id="preview-channel-category" class="details-group-pill">טלוויזיה חיה</span>
                 <span id="preview-channel-source" class="details-source-pill">פלייליסט ראשי</span>
               </div>
@@ -780,7 +780,7 @@
           <div class="osd-header-line">
             <span id="osd-channel-number" class="osd-channel-num">1</span>
             <h2 id="osd-channel-name" class="osd-channel-title">שם הערוץ</h2>
-            <span id="osd-live-badge" class="osd-live-tag">שידור חי</span>
+            <span id="osd-live-badge" class="osd-live-tag hidden"></span>
             <span id="osd-channel-category" class="osd-quality-tag">HD</span>
             <span id="osd-vod-badge" class="channel-vod-badge hidden">VOD 7d</span>
             <span id="osd-version-badge" class="osd-version-tag">v5.8.2</span>
@@ -788,7 +788,7 @@
 
           <!-- OSD EPG Current Programme with Start & End Time -->
           <div class="osd-epg-line">
-            <span class="epg-badge-now">משודר כעת</span>
+            <span id="osd-epg-badge" class="epg-badge-now">משודר כעת</span>
             <span id="osd-epg-title" class="osd-epg-title">שידור ישיר</span>
             <span id="osd-epg-time" class="osd-epg-time">--:-- - --:--</span>
           </div>
@@ -820,7 +820,7 @@
 
           <!-- OSD Remote Legend Line & Active Version Info -->
           <div class="osd-sub-line">
-            <span class="osd-hint">▲▼ זפזופ • <strong>◀ קדימה / ▶ אחורה</strong> • <strong>OK</strong> פאוז/נגן • <strong>אדום</strong> סטארט אובר • <strong>צהוב</strong> מדריך • <strong>כחול (E)</strong> כל פרקי התוכנית</span>
+            <span id="osd-remote-hint" class="osd-hint"><strong>▲▼</strong> ערוצים • <strong>◀▶</strong> דפדוף בתוכניות • <strong>OK</strong> פאוז/נגן • <strong>אדום</strong> סטארט אובר • <strong>צהוב</strong> מדריך • <strong>כחול</strong> כל הפרקים</span>
             <span id="osd-footer-version" class="osd-footer-ver">גרסה v5.8.2</span>
           </div>
         </div>
@@ -828,8 +828,8 @@
         <div class="osd-clock-box">
           <div id="osd-clock" class="osd-clock">00:00</div>
           <div class="osd-arrows-indicator">
-            <span>▲ ערוץ +</span>
-            <span>▼ ערוץ -</span>
+            <span>▲▼ ערוצים</span>
+            <span>◀▶ תוכניות</span>
           </div>
           <button id="btn-osd-episodes" class="osd-episodes-btn focusable" type="button" title="כל פרקי התוכנית מהשבוע האחרון (כחול / E)"><span class="color-badge badge-blue"></span><span>כל הפרקים</span></button>
           <button id="btn-osd-exit-fullscreen" class="osd-exit-btn focusable" type="button" title="חזרה לרשימת הערוצים (ESC)">✕ חזרה לרשימה</button>

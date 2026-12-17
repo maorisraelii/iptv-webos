@@ -882,8 +882,20 @@ html[dir="ltr"] .channel-vod-badge {
   white-space: nowrap;
 }
 
-.epg-badge-now.past-mode {
+.epg-badge-now.past-mode,
+.epg-badge-now.is-past {
   background-color: #d97706;
+  color: #ffffff;
+}
+
+.epg-badge-now.is-future {
+  background-color: #334155;
+  color: #e2e8f0;
+}
+
+.epg-badge-now.is-catchup {
+  background-color: #f59e0b;
+  color: #0f172a;
 }
 
 .epg-show-title {
@@ -1107,8 +1119,9 @@ html:not(.tv-platform):not(.webos-device) .program-strip-item:hover .strip-item-
 }
 
 .tag-live {
-  background-color: #e11d48;
-  color: #ffffff;
+  background-color: var(--accent-surface);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-text);
 }
 
 .tag-upcoming {
@@ -1335,11 +1348,10 @@ html:not(.tv-platform):not(.webos-device) .program-strip-item:hover .strip-item-
   bottom: 0;
   left: 0;
   right: 0;
-  padding: 26px 44px 26px;
+  padding: 18px 36px 22px;
   background-color: rgba(4, 7, 15, 0.76);
   background-image: linear-gradient(180deg, rgba(4, 7, 15, 0) 0%, rgba(4, 7, 15, 0.70) 26%, rgba(4, 7, 15, 0.94) 100%);
   border-top: none;
-  will-change: auto;
   contain: layout style;
   z-index: 110;
 }
@@ -1349,7 +1361,7 @@ html:not(.tv-platform):not(.webos-device) .program-strip-item:hover .strip-item-
   border: 1px solid var(--border-strong);
   border-top: 2px solid var(--primary-bright);
   border-radius: 20px;
-  padding: 18px 28px;
+  padding: 16px 24px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
 
@@ -1449,12 +1461,12 @@ html:not(.tv-platform):not(.webos-device) .program-strip-item:hover .strip-item-
 
 .osd-content {
   display: flex;
-  align-items: center;
+  align-items: stretch;
 }
 
 .osd-logo-box {
-  width: 92px;
-  height: 92px;
+  width: 88px;
+  height: 88px;
   border-radius: 16px;
   background-color: rgba(255, 255, 255, 0.06);
   border: 1px solid var(--border-subtle);
@@ -1463,7 +1475,9 @@ html:not(.tv-platform):not(.webos-device) .program-strip-item:hover .strip-item-
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  margin-left: 22px;
+  align-self: flex-start;
+  margin-top: 2px;
+  margin-left: 20px;
 }
 
 .osd-logo-box img {
@@ -1575,22 +1589,26 @@ html:not(.tv-platform):not(.webos-device) .program-strip-item:hover .strip-item-
 }
 
 .osd-progress-track {
-  height: 8px;
+  height: 7px;
   border-radius: 999px;
-  max-width: 1100px;
-  margin-bottom: 9px;
+  width: 100%;
+  max-width: none;
+  margin-bottom: 10px;
 }
 
 .osd-epg-desc {
-  font-size: 22px;
+  font-size: 23px;
   font-weight: 500;
-  line-height: 1.35;
+  line-height: 1.44;
   color: #f1f5f9;
-  max-width: 1250px;
-  margin-bottom: 9px;
+  width: 100%;
+  max-width: none;
+  margin-bottom: 10px;
+  text-align: start;
+  unicode-bidi: plaintext;
   display: -webkit-box;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
+  -webkit-line-clamp: 5;
+  line-clamp: 5;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -1638,19 +1656,20 @@ html:not(.tv-platform):not(.webos-device) .program-strip-item:hover .strip-item-
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  margin-right: 22px;
-  padding-right: 22px;
+  justify-content: space-between;
+  min-width: 160px;
+  margin-right: 18px;
+  padding-right: 18px;
   border-right: 1px solid var(--border-subtle);
   flex-shrink: 0;
 }
 
 .osd-clock {
-  font-size: 38px;
+  font-size: 36px;
   font-weight: 900;
   color: #ffffff;
   font-variant-numeric: tabular-nums;
-  margin-bottom: 7px;
+  margin-bottom: 6px;
 }
 
 .osd-arrows-indicator {
@@ -1659,9 +1678,10 @@ html:not(.tv-platform):not(.webos-device) .program-strip-item:hover .strip-item-
   align-items: center;
   background-color: var(--accent-surface);
   border: 1px solid var(--accent-border-soft);
-  padding: 5px 14px;
+  padding: 5px 12px;
   border-radius: 10px;
-  font-size: 18px;
+  font-size: 16px;
+  line-height: 1.35;
   font-weight: 800;
   color: var(--primary-bright);
 }
@@ -2415,20 +2435,14 @@ html:not(.tv-platform):not(.webos-device) .vod-result-card:hover {
 }
 
 .vod-type-pill.is-live {
-  background-color: rgba(225, 29, 72, 0.20);
-  border: 1px solid rgba(244, 63, 94, 0.60);
-  color: #fecdd3;
+  background-color: var(--accent-surface);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-text);
 }
 
 .vod-type-pill.is-live::before {
-  content: "";
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background-color: #ff2a55;
-  margin-left: 6px;
-  flex-shrink: 0;
-  animation: vodLivePulse 1.4s ease-in-out infinite;
+  display: none;
+  content: none;
 }
 
 .vod-type-pill.is-vod {
@@ -2564,7 +2578,7 @@ html:not(.tv-platform):not(.webos-device) .guide-prog-item:hover {
 }
 
 .badge-live-now {
-  background-color: #e11d48;
+  background-color: var(--primary-accent);
   color: #ffffff;
 }
 
@@ -2607,7 +2621,7 @@ html:not(.tv-platform):not(.webos-device) .guide-prog-item:hover {
 }
 
 .guide-status-badge.status-live {
-  background-color: #e11d48;
+  background-color: var(--primary-accent);
   color: #ffffff;
 }
 

@@ -213,6 +213,10 @@ class IPTVApp {
     this._previewHeaderCache = Object.create(null);
     this._osdLastCache = Object.create(null);
     this._osdEls = null;
+    this._osdZappingProgram = false;
+    this._osdProgList = null;
+    this._osdProgIndex = -1;
+    this._osdProgChannelId = null;
     this._lastClockStr = '';
     this._lastClockMinute = -1;
     this._clockEls = null;
@@ -455,7 +459,7 @@ class IPTVApp {
           this.osdTickTimer = null;
           return;
         }
-        if (!this.isSurfing && this.selectedChannel) {
+        if (!this.isSurfing && !this._osdZappingProgram && this.selectedChannel) {
           this.updateOSD(this.selectedChannel, false);
         }
       };
@@ -6693,6 +6697,10 @@ class IPTVApp {
 
   refreshVisibleEPGLabels() {
     this._epgRefreshEpoch = (this._epgRefreshEpoch || 0) + 1;
+    if (!this._osdZappingProgram) {
+      this._osdProgList = null;
+      this._osdProgChannelId = null;
+    }
     if (Array.isArray(this.visibleChannels) && this.visibleChannels.length > 0 && this.channelRowNodes.length > 0) {
       if (!(this._cachedRowHeight > 0) || !(this._cachedListHeight > 0)) {
         this.measureChannelListMetrics();
@@ -6835,8 +6843,9 @@ class IPTVApp {
       );
       if (this._previewHeaderCache.isCatchup !== isCatchupHere) {
         this._previewHeaderCache.isCatchup = isCatchupHere;
-        playStatusEl.textContent = isCatchupHere ? 'סטארט אובר' : 'שידור חי';
+        playStatusEl.classList.toggle('hidden', !isCatchupHere);
         playStatusEl.classList.toggle('catchup-mode', isCatchupHere);
+        playStatusEl.textContent = isCatchupHere ? 'סטארט אובר' : '';
       }
     }
 
@@ -7249,6 +7258,7 @@ class IPTVApp {
       placeholder: document.getElementById('osd-logo-placeholder'),
       liveBadge: document.getElementById('osd-live-badge'),
       hintRedLabel: document.getElementById('hint-red-label') || document.querySelector('#hint-red span:last-child'),
+      epgBadge: document.getElementById('osd-epg-badge') || document.querySelector('#fullscreen-osd .epg-badge-now'),
       title: document.getElementById('osd-epg-title'),
       time: document.getElementById('osd-epg-time'),
       prog: document.getElementById('osd-epg-progress'),
@@ -7257,9 +7267,79 @@ class IPTVApp {
       prevTime: document.getElementById('osd-epg-prev-time'),
       nextTitle: document.getElementById('osd-epg-next-title'),
       nextTime: document.getElementById('osd-epg-next-time'),
-      surfPrompt: document.getElementById('osd-surf-prompt')
+      surfPrompt: document.getElementById('osd-surf-prompt'),
+      surfText: document.querySelector('#osd-surf-prompt .surf-text')
     };
     return this._osdEls;
+  }
+
+  isOsdVisible() {
+    const osd = this._getOsdEls().osd;
+    return Boolean(osd && !osd.classList.contains('hidden'));
+  }
+
+  _resetOsdProgramZap() {
+    this._osdZappingProgram = false;
+    this._osdProgList = null;
+    this._osdProgIndex = -1;
+    this._osdProgChannelId = null;
+  }
+
+  _formatOsdDayPrefix(startMs) {
+    if (typeof startMs !== 'number' || !isFinite(startMs)) return '';
+    const d = new Date(startMs);
+    const now = new Date();
+    const startDay = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const diffDays = Math.round((startDay - today) / 86400000);
+    if (diffDays === 0) return '';
+    if (diffDays === -1) return 'אתמול • ';
+    if (diffDays === 1) return 'מחר • ';
+    const dd = d.getDate() < 10 ? '0' + d.getDate() : String(d.getDate());
+    const mm = (d.getMonth() + 1) < 10 ? '0' + (d.getMonth() + 1) : String(d.getMonth() + 1);
+    return dd + '/' + mm + ' • ';
+  }
+
+  _zapOsdProgram(step) {
+    const targetCh = (this.isSurfing && this.visibleChannels[this.surfingIndex])
+      ? this.visibleChannels[this.surfingIndex]
+      : (this.selectedChannel || this.visibleChannels[this.focusedChannelIndex]);
+    if (!targetCh || !this.epg) return false;
+
+    if (!this._osdProgList || this._osdProgChannelId !== targetCh.id) {
+      const list = typeof this.epg.getChannelProgrammes === 'function'
+        ? this.epg.getChannelProgrammes(targetCh)
+        : [];
+      if (!Array.isArray(list) || list.length === 0) return false;
+      this._osdProgList = list;
+      this._osdProgChannelId = targetCh.id;
+
+      const nowMs = Date.now();
+      let initIdx = -1;
+      const playback = this.player && typeof this.player.getPlaybackInfo === 'function' ? this.player.getPlaybackInfo() : null;
+      const activeProg = !this.isSurfing && playback && playback.isCatchup && playback.programme &&
+        this.player.currentChannel && this.player.currentChannel.id === targetCh.id
+        ? playback.programme
+        : null;
+      if (activeProg) {
+        const aStart = typeof activeProg.startMs === 'number' ? activeProg.startMs : activeProg.start;
+        initIdx = list.findIndex((p) => (p.startMs || p.start) === aStart || p.title === activeProg.title);
+      }
+      if (initIdx < 0 && typeof this.epg.findCurrentProgrammeIndex === 'function') {
+        initIdx = this.epg.findCurrentProgrammeIndex(list, nowMs);
+      }
+      if (initIdx < 0) {
+        initIdx = Math.max(0, list.findIndex((p) => (p.stopMs || p.stop) > nowMs));
+      }
+      this._osdProgIndex = initIdx >= 0 ? initIdx : 0;
+    }
+
+    const nextIdx = Math.max(0, Math.min(this._osdProgList.length - 1, this._osdProgIndex + step));
+    this._osdProgIndex = nextIdx;
+    this._osdZappingProgram = true;
+    this.updateOSD(targetCh, this.isSurfing);
+    this.showOSD(Math.max(8000, this.getOsdTimeoutMs()));
+    return true;
   }
 
   _setOsdText(key, el, val) {
@@ -7335,8 +7415,8 @@ class IPTVApp {
         : null;
 
     if (els.liveBadge) {
-      let badgeMode = 'live';
-      let badgeText = 'שידור חי';
+      let badgeMode = 'none';
+      let badgeText = '';
       if (this._activeSeekSpeedLabel && !isSurfing) {
         badgeMode = 'seeking';
         badgeText = this._activeSeekSpeedLabel;
@@ -7346,6 +7426,11 @@ class IPTVApp {
       } else if (activeCatchupProg) {
         badgeMode = 'catchup';
         badgeText = 'סטארט אובר';
+      }
+      const showBadge = badgeMode !== 'none';
+      if (cache.liveBadgeVisible !== showBadge) {
+        cache.liveBadgeVisible = showBadge;
+        els.liveBadge.classList.toggle('hidden', !showBadge);
       }
       if (cache.liveBadgeText !== badgeText) {
         cache.liveBadgeText = badgeText;
@@ -7366,8 +7451,55 @@ class IPTVApp {
     );
 
     const epgData = this.epg ? this.epg.getNowNext(channel) : null;
+    const zappedProg =
+      this._osdZappingProgram &&
+      this._osdProgChannelId === channel.id &&
+      Array.isArray(this._osdProgList) &&
+      this._osdProgIndex >= 0 &&
+      this._osdProgIndex < this._osdProgList.length
+        ? this._osdProgList[this._osdProgIndex]
+        : null;
 
-    if (activeCatchupProg) {
+    let zappedState = '';
+    if (zappedProg) {
+      const nowMs = Date.now();
+      const pStart = typeof zappedProg.startMs === 'number' ? zappedProg.startMs : zappedProg.start;
+      const pStop = typeof zappedProg.stopMs === 'number' ? zappedProg.stopMs : zappedProg.stop;
+      const isPast = pStop <= nowMs;
+      const isFuture = pStart > nowMs;
+      zappedState = isPast ? 'past' : (isFuture ? 'future' : 'current');
+      const dayPrefix = this._formatOsdDayPrefix(pStart);
+      const startStr = zappedProg.startStr || (this.epg && pStart ? this.epg.formatTime(pStart) : '--:--');
+      const stopStr = zappedProg.stopStr || (this.epg && pStop ? this.epg.formatTime(pStop) : '--:--');
+      const pct = isPast ? 100 : (isFuture ? 0 : Math.min(100, Math.max(0, Math.round(((nowMs - pStart) / Math.max(1, pStop - pStart)) * 100))));
+
+      if (els.epgBadge) {
+        const badgeLabel = isPast ? 'שודרה • OK לסטארט אובר' : (isFuture ? 'ישודר בהמשך' : 'משודר כעת • OK לסטארט אובר');
+        this._setOsdText('epgBadge', els.epgBadge, badgeLabel);
+        if (cache.epgBadgeState !== zappedState) {
+          cache.epgBadgeState = zappedState;
+          els.epgBadge.classList.toggle('is-past', isPast);
+          els.epgBadge.classList.toggle('is-future', isFuture);
+          els.epgBadge.classList.toggle('is-catchup', false);
+        }
+      }
+      this._setOsdText('title', els.title, zappedProg.title);
+      this._setOsdText('time', els.time, dayPrefix + startStr + ' - ' + stopStr);
+      const pctStr = pct + '%';
+      if (els.prog && cache.pct !== pctStr) {
+        cache.pct = pctStr;
+        els.prog.style.width = pctStr;
+      }
+      this._setOsdText('desc', els.desc, zappedProg.desc || 'אין תקציר זמין עבור תוכנית זו.');
+    } else if (activeCatchupProg) {
+      if (els.epgBadge) {
+        this._setOsdText('epgBadge', els.epgBadge, 'סטארט אובר פעיל');
+        if (cache.epgBadgeState !== 'catchup') {
+          cache.epgBadgeState = 'catchup';
+          els.epgBadge.classList.remove('is-past', 'is-future');
+          els.epgBadge.classList.add('is-catchup');
+        }
+      }
       const elapsed = playback.currentTime || 0;
       const total = playback.duration || 0;
       const pct = total > 0 ? Math.min(100, Math.max(0, Math.round((elapsed / total) * 100))) : 0;
@@ -7388,6 +7520,13 @@ class IPTVApp {
       }
       this._setOsdText('desc', els.desc, activeCatchupProg.desc || (epgData && epgData.current ? epgData.current.desc : ''));
     } else if (epgData && epgData.current) {
+      if (els.epgBadge) {
+        this._setOsdText('epgBadge', els.epgBadge, 'משודר כעת');
+        if (cache.epgBadgeState !== 'current') {
+          cache.epgBadgeState = 'current';
+          els.epgBadge.classList.remove('is-past', 'is-future', 'is-catchup');
+        }
+      }
       this._setOsdText('title', els.title, epgData.current.title);
       this._setOsdText('time', els.time, epgData.current.startStr + ' - ' + epgData.current.stopStr);
       const pctStr = epgData.current.progressPercent + '%';
@@ -7398,16 +7537,23 @@ class IPTVApp {
       this._setOsdText('desc', els.desc, epgData.current.desc);
     }
 
-    const adj =
-      activeCatchupProg && this.epg && typeof this.epg.getAdjacentProgrammesForProgramme === 'function'
-        ? this.epg.getAdjacentProgrammesForProgramme(channel, activeCatchupProg)
-        : null;
-    const schedSource = adj
-      ? {
-          previous: adj.previous || (epgData ? epgData.previous : null),
-          next: adj.next || (epgData ? epgData.next : null)
-        }
-      : epgData;
+    let schedSource = null;
+    if (zappedProg && Array.isArray(this._osdProgList)) {
+      const prevItem = this._osdProgIndex > 0 ? this._osdProgList[this._osdProgIndex - 1] : null;
+      const nextItem = this._osdProgIndex < this._osdProgList.length - 1 ? this._osdProgList[this._osdProgIndex + 1] : null;
+      schedSource = { previous: prevItem, next: nextItem };
+    } else {
+      const adj =
+        activeCatchupProg && this.epg && typeof this.epg.getAdjacentProgrammesForProgramme === 'function'
+          ? this.epg.getAdjacentProgrammesForProgramme(channel, activeCatchupProg)
+          : null;
+      schedSource = adj
+        ? {
+            previous: adj.previous || (epgData ? epgData.previous : null),
+            next: adj.next || (epgData ? epgData.next : null)
+          }
+        : epgData;
+    }
 
     if (schedSource) {
       this._setOsdText('prevTitle', els.prevTitle, schedSource.previous ? schedSource.previous.title : 'שידור קודם');
@@ -7424,14 +7570,18 @@ class IPTVApp {
       );
     }
 
-    const surfingBool = Boolean(isSurfing);
-    if (els.surfPrompt && cache.isSurfing !== surfingBool) {
-      cache.isSurfing = surfingBool;
-      if (surfingBool) {
-        els.surfPrompt.classList.remove('hidden');
-      } else {
-        els.surfPrompt.classList.add('hidden');
-      }
+    const showPrompt = Boolean(isSurfing || zappedProg);
+    if (els.surfPrompt && cache.isSurfing !== showPrompt) {
+      cache.isSurfing = showPrompt;
+      els.surfPrompt.classList.toggle('hidden', !showPrompt);
+    }
+    if (showPrompt && els.surfText) {
+      const promptMsg = isSurfing
+        ? 'דפדוף בפס המידע: לחץ OK למעבר לערוץ זה | ◀▶ תוכניות | BACK לביטול'
+        : (zappedState === 'future'
+          ? 'תוכנית עתידית — ◀▶ לתוכנית אחרת | BACK לחזרה'
+          : 'דפדוף בלוח התוכניות: לחץ OK לסטארט אובר | ◀▶ לתוכנית אחרת | BACK לחזרה');
+      this._setOsdText('surfText', els.surfText, promptMsg);
     }
 
     if (this.otaManager) {
@@ -7467,8 +7617,9 @@ class IPTVApp {
         osd.classList.add('hidden');
       }
       clearInterval(this.osdTickTimer);
-      if (this.isSurfing) {
+      if (this.isSurfing || this._osdZappingProgram) {
         this.isSurfing = false;
+        this._resetOsdProgramZap();
         if (this.selectedChannel) {
           this.updateOSD(this.selectedChannel, false);
         }
@@ -7485,8 +7636,9 @@ class IPTVApp {
     if (osd && !osd.classList.contains('hidden')) {
       osd.classList.add('hidden');
     }
-    if (this.isSurfing) {
+    if (this.isSurfing || this._osdZappingProgram) {
       this.isSurfing = false;
+      this._resetOsdProgramZap();
       const curChannel = this.selectedChannel || this.visibleChannels[this.focusedChannelIndex];
       if (curChannel) {
         this.updateOSD(curChannel, false);
@@ -7786,6 +7938,7 @@ class IPTVApp {
         // First press while Info Bar is hidden: only reveal Info Bar for the current channel
         if (!isOsdVisible) {
           this.isSurfing = false;
+          this._resetOsdProgramZap();
           this.surfingIndex = this.focusedChannelIndex;
           const currentCh = this.selectedChannel || this.visibleChannels[this.focusedChannelIndex];
           if (currentCh) {
@@ -7806,17 +7959,23 @@ class IPTVApp {
           this.surfingIndex = (this.surfingIndex - 1 + this.visibleChannels.length) % this.visibleChannels.length;
         }
 
+        this._resetOsdProgramZap();
         const surfTarget = this.visibleChannels[this.surfingIndex];
         this.updateOSD(surfTarget, true);
         this.showOSD(Math.max(7000, this.getOsdTimeoutMs()));
         return;
-      } else if (direction === 'left') {
-        // In Hebrew RTL, Left arrow moves Forward along the progress bar
-        this.handleSeekKeyHold(1, this.getSeekStepSec());
-        return;
-      } else if (direction === 'right') {
-        // In Hebrew RTL, Right arrow moves Backward along the progress bar
-        this.handleSeekKeyHold(-1, this.getSeekStepSec());
+      } else if (direction === 'left' || direction === 'right') {
+        const osd = this._getOsdEls().osd;
+        const isOsdVisible = osd && !osd.classList.contains('hidden');
+        const isLtr = typeof document !== 'undefined' && document.documentElement && document.documentElement.dir === 'ltr';
+        if (isOsdVisible) {
+          const step = direction === 'left' ? (isLtr ? -1 : 1) : (isLtr ? 1 : -1);
+          this._zapOsdProgram(step);
+          return;
+        }
+        // When OSD is hidden: Left/Right seeks along playback timeline
+        const seekDir = direction === 'left' ? (isLtr ? -1 : 1) : (isLtr ? 1 : -1);
+        this.handleSeekKeyHold(seekDir, this.getSeekStepSec());
         return;
       }
       return;
@@ -8030,9 +8189,39 @@ class IPTVApp {
     this._flushFocusVisualsNow();
     // 1. FULLSCREEN MODE
     if (this.mode === 'FULLSCREEN') {
+      if (
+        this._osdZappingProgram &&
+        Array.isArray(this._osdProgList) &&
+        this._osdProgIndex >= 0 &&
+        this._osdProgIndex < this._osdProgList.length
+      ) {
+        const zappedProg = this._osdProgList[this._osdProgIndex];
+        const targetCh = (this.isSurfing && this.visibleChannels[this.surfingIndex])
+          ? this.visibleChannels[this.surfingIndex]
+          : this.selectedChannel;
+        const pStart = typeof zappedProg.startMs === 'number' ? zappedProg.startMs : zappedProg.start;
+        if (pStart > Date.now()) {
+          this.showToast('תוכנית עתידית (' + zappedProg.startStr + ' - ' + zappedProg.stopStr + '): ' + zappedProg.title);
+          this.showOSD(Math.max(8000, this.getOsdTimeoutMs()));
+          return;
+        }
+        if (targetCh) {
+          this.isSurfing = false;
+          this._resetOsdProgramZap();
+          if (targetCh !== this.selectedChannel) {
+            const idx = this.visibleChannels.findIndex((c) => c.id === targetCh.id);
+            if (idx !== -1) this.focusedChannelIndex = idx;
+            this.selectedChannel = targetCh;
+            this.previewedChannel = targetCh;
+          }
+          this.startProgrammeCatchup(targetCh, zappedProg);
+          return;
+        }
+      }
       if (this.isSurfing) {
         this.focusedChannelIndex = this.surfingIndex;
         this.isSurfing = false;
+        this._resetOsdProgramZap();
         const targetCh = this.visibleChannels[this.focusedChannelIndex];
         if (targetCh) {
           this.highlightChannel(targetCh, true);
@@ -8040,10 +8229,11 @@ class IPTVApp {
           this.showOSD();
         }
       } else {
-        const osd = document.getElementById('fullscreen-osd');
+        const osd = this._getOsdEls().osd || document.getElementById('fullscreen-osd');
         const isOsdVisible = osd && !osd.classList.contains('hidden');
         if (!isOsdVisible) {
           // 1st press of OK when Info-Bar is hidden -> Only show Info-Bar!
+          this._resetOsdProgramZap();
           if (this.selectedChannel) {
             this.updateOSD(this.selectedChannel, false);
           }
@@ -8216,6 +8406,14 @@ class IPTVApp {
     }
 
     if (this.mode === 'FULLSCREEN') {
+      if (this._osdZappingProgram && !this.isSurfing) {
+        this._resetOsdProgramZap();
+        if (this.selectedChannel) {
+          this.updateOSD(this.selectedChannel, false);
+        }
+        this.showOSD();
+        return;
+      }
       if (this.isSurfing) {
         this.hideOSD();
         return;
@@ -8261,6 +8459,7 @@ class IPTVApp {
     this._flushFocusVisualsNow();
     this.mode = 'FULLSCREEN';
     this.isSurfing = false;
+    this._resetOsdProgramZap();
     this.endSeekHold();
     this._activeSeekSpeedLabel = '';
     clearTimeout(this._seekBadgeClearTimer);
@@ -8306,6 +8505,7 @@ class IPTVApp {
     try {
       this.mode = 'BROWSE';
       this.isSurfing = false;
+      this._resetOsdProgramZap();
       this.focusArea = 'channels';
       this.endSeekHold();
       this._activeSeekSpeedLabel = '';
@@ -8374,6 +8574,7 @@ class IPTVApp {
   changeChannelByOffset(offset) {
     if (this.visibleChannels.length === 0) return;
     this.isSurfing = false;
+    this._resetOsdProgramZap();
     let newIdx = (this.focusedChannelIndex + offset) % this.visibleChannels.length;
     if (newIdx < 0) newIdx += this.visibleChannels.length;
 
@@ -8395,6 +8596,7 @@ class IPTVApp {
     const ch = this.allChannels.find((c) => c.number === num);
     if (ch) {
       this.isSurfing = false;
+      this._resetOsdProgramZap();
       if (this.onlyFavorites && !this.favorites.has(ch.id)) {
         this.onlyFavorites = false;
         this.applyChannelFilter();
@@ -9297,7 +9499,7 @@ class IPTVApp {
       row.className = 'vod-result-card focusable' + (r.isLive ? ' is-live' : ' is-past');
       const chBadgeLabel = (r.channelNumber ? ('#' + r.channelNumber + ' ') : '') + r.channelName;
       const typePillHtml = r.isLive
-        ? '<span class="vod-type-pill is-live">● שידור חי</span>'
+        ? '<span class="vod-type-pill is-live">● משודר כעת</span>'
         : (r.isPast
           ? '<span class="vod-type-pill is-vod">VOD • הקלטה</span>'
           : '<span class="vod-type-pill">בהמשך</span>');
@@ -9346,7 +9548,7 @@ class IPTVApp {
 
     if (statusEl) {
       if (vodItem.isLive) {
-        statusEl.textContent = '● משודר כעת בשידור חי (לחץ OK לצפייה)';
+        statusEl.textContent = '● משודר כעת (לחץ OK לצפייה)';
         statusEl.className = 'guide-status-badge status-live';
       } else if (hasCatchup) {
         statusEl.textContent = 'VOD זמין לצפייה חוזרת (לחץ OK להפעלה)';
@@ -9509,7 +9711,7 @@ class IPTVApp {
           statusEl.textContent = 'זמין לסטארט אובר (לחץ OK להפעלה)';
           statusEl.className = 'guide-status-badge status-past';
         } else if (prog.status === 'live') {
-          statusEl.textContent = '• משודר כעת בשידור חי (לחץ OK לצפייה / סטארט אובר)';
+          statusEl.textContent = '• משודר כעת (לחץ OK לצפייה / סטארט אובר)';
           statusEl.className = 'guide-status-badge status-live';
         } else {
           statusEl.textContent = 'ישודר בהמשך היום';
