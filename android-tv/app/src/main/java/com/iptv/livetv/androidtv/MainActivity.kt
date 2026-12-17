@@ -2,11 +2,15 @@ package com.iptv.livetv.androidtv
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.UiModeManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
@@ -96,6 +100,42 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun isSafeMode(): Boolean = safeModeActive
+
+        @JavascriptInterface
+        fun isPhoneDevice(): Boolean = !isTvDevice
+
+        @JavascriptInterface
+        fun setOrientationLock(mode: String?) {
+            safely("setOrientationLock dispatch") {
+                runOnUiThread {
+                    safely("setOrientationLock") {
+                        if (isFinishing || isDestroyed) return@safely
+                        if (isTvDevice) {
+                            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            return@safely
+                        }
+                        val normalized = mode?.trim()?.lowercase(Locale.US) ?: "unspecified"
+                        when (normalized) {
+                            "landscape" -> {
+                                isPhoneFullscreen = true
+                                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                applyImmersiveFullscreen()
+                            }
+                            "portrait" -> {
+                                isPhoneFullscreen = false
+                                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                                applyPhoneBrowseWindowMode()
+                            }
+                            else -> {
+                                isPhoneFullscreen = false
+                                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                                applyPhoneBrowseWindowMode()
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         @JavascriptInterface
         fun setScreenSleepMode(asleep: Boolean) {
@@ -225,6 +265,11 @@ class MainActivity : Activity() {
     @Volatile
     private var isScreenSleepMode: Boolean = false
 
+    @Volatile
+    private var isPhoneFullscreen: Boolean = false
+
+    private val isTvDevice: Boolean by lazy { detectTelevisionDevice() }
+
     private var savedWindowBrightness: Float = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
 
     private var suppressNextKeyUpKeyCode: Int = -1
@@ -258,14 +303,25 @@ class MainActivity : Activity() {
 
         installCrashHandler()
         evaluateBootGuard()
-        Log.i(TAG, "onCreate safeMode=$safeModeActive")
+        val tvDevice = isTvDevice
+        Log.i(TAG, "onCreate safeMode=$safeModeActive isTvDevice=$tvDevice")
 
         try {
+            requestedOrientation = if (tvDevice) {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
             window.setBackgroundDrawable(ColorDrawable(BACKGROUND_COLOR))
-            window.addFlags(
-                WindowManager.LayoutParams.FLAG_FULLSCREEN
-                    or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-            )
+            if (tvDevice) {
+                window.addFlags(
+                    WindowManager.LayoutParams.FLAG_FULLSCREEN
+                        or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                )
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
         } catch (t: Throwable) {
             Log.w(TAG, "Window setup notice", t)
         }
@@ -479,8 +535,8 @@ class MainActivity : Activity() {
                 isFocusableInTouchMode = true
                 keepScreenOn = true
                 isHorizontalScrollBarEnabled = false
-                isVerticalScrollBarEnabled = false
-                overScrollMode = View.OVER_SCROLL_NEVER
+                isVerticalScrollBarEnabled = !isTvDevice
+                overScrollMode = if (isTvDevice) View.OVER_SCROLL_NEVER else View.OVER_SCROLL_IF_CONTENT_SCROLLS
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     try {
@@ -1737,6 +1793,9 @@ class MainActivity : Activity() {
                 KeyEvent.KEYCODE_DPAD_CENTER,
                 KeyEvent.KEYCODE_ENTER,
                 KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    if (!isTvDevice) {
+                        return super.dispatchKeyEvent(event)
+                    }
                     if (isDown && !isRepeat) {
                         suppressNextKeyUpKeyCode = androidKeyCode
                         blurActiveWebInput()
@@ -1911,8 +1970,44 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun detectTelevisionDevice(): Boolean {
+        return try {
+            val uiModeManager = getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+            val isTvMode = uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
+            val pm = packageManager
+            @Suppress("DEPRECATION")
+            val hasTvFeature = pm.hasSystemFeature(PackageManager.FEATURE_TELEVISION) ||
+                pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+            isTvMode || hasTvFeature
+        } catch (t: Throwable) {
+            Log.w(TAG, "detectTelevisionDevice notice", t)
+            false
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyPhoneBrowseWindowMode() {
+        try {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            if (isScreenSleepMode) {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+            window.statusBarColor = BACKGROUND_COLOR
+            window.navigationBarColor = BACKGROUND_COLOR
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
+        } catch (t: Throwable) {
+            Log.w(TAG, "applyPhoneBrowseWindowMode notice", t)
+        }
+    }
+
     @Suppress("DEPRECATION")
     private fun applyImmersiveFullscreen() {
+        if (!isTvDevice && !isPhoneFullscreen) {
+            applyPhoneBrowseWindowMode()
+            return
+        }
         try {
             if (isScreenSleepMode) {
                 window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
