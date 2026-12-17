@@ -104,7 +104,7 @@ html, body {
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background-color: #ff2a55;
+  background-color: var(--primary-bright);
   margin-left: 9px;
   flex-shrink: 0;
 }
@@ -953,8 +953,8 @@ html[dir="ltr"] .channel-vod-badge {
   line-height: 1.38;
   color: #e2e8f0;
   display: -webkit-box;
-  -webkit-line-clamp: 4;
-  line-clamp: 4;
+  -webkit-line-clamp: 5;
+  line-clamp: 5;
   -webkit-box-orient: vertical;
   overflow: hidden;
   margin-bottom: 7px;
@@ -1612,8 +1612,8 @@ html:not(.tv-platform):not(.webos-device) .program-strip-item:hover .strip-item-
   text-align: start;
   unicode-bidi: plaintext;
   display: -webkit-box;
-  -webkit-line-clamp: 5;
-  line-clamp: 5;
+  -webkit-line-clamp: 8;
+  line-clamp: 8;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -2667,7 +2667,8 @@ html:not(.tv-platform):not(.webos-device) .guide-prog-item:hover {
 
 .guide-action-hint {
   border-top: 1px solid var(--border-subtle);
-  padding-top: 14px;
+  padding-top: 10px;
+  margin-bottom: 16px;
   font-size: 19px;
   color: var(--accent-text);
   line-height: 1.55;
@@ -3240,8 +3241,8 @@ html[dir="ltr"] #ui-sleep-options button:nth-child(4n) {
   background-color: var(--bg-inset);
   border: 1px solid var(--border-subtle);
   border-radius: 16px;
-  padding: 14px 20px;
-  margin-bottom: 12px;
+  padding: 12px 18px;
+  margin-bottom: 10px;
 }
 
 .perf-section-card h3,
@@ -3457,15 +3458,21 @@ html[dir="ltr"] #ui-sleep-options button:nth-child(4n) {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 14px;
   background-color: var(--bg-card);
   border: 1px solid var(--border-subtle);
   border-radius: 14px;
-  padding: 12px 18px;
-  margin-bottom: 6px;
+  padding: 10px 18px;
+  margin-bottom: 8px;
 }
 
 .perf-cache-status {
-  font-size: 19px;
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 16px;
   font-weight: 700;
   color: var(--accent-text);
 }
@@ -3473,6 +3480,7 @@ html[dir="ltr"] #ui-sleep-options button:nth-child(4n) {
 .perf-action-btns {
   display: flex;
   align-items: center;
+  flex-shrink: 0;
 }
 
 .perf-section-card .perf-action-btns .btn-tv-secondary:first-child,
@@ -4995,8 +5003,8 @@ html.ui-osd-clean .osd-logo-box {
 }
 
 html.ui-osd-clean .osd-epg-desc {
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  -webkit-line-clamp: 8;
+  line-clamp: 8;
 }
 
 html.ui-osd-clean .osd-sub-line,
@@ -5072,8 +5080,8 @@ html.ui-osd-minimal .osd-exit-btn {
 }
 
 html.ui-osd-full .osd-epg-desc {
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
+  -webkit-line-clamp: 8;
+  line-clamp: 8;
 }
 
 /* ==========================================================================
@@ -6335,10 +6343,14 @@ html[dir="ltr"] .btn-episodes-pill .color-badge {
 .btn-episodes-pill:hover,
 .btn-episodes-pill:focus,
 .btn-episodes-pill.focused {
-  background-color: var(--primary);
+  background-color: var(--primary-accent);
   border-color: #ffffff;
   color: #ffffff;
   outline: none;
+}
+
+.details-top-row .btn-episodes-pill {
+  margin-right: auto;
 }
 
 .guide-episodes-btn {
@@ -6373,7 +6385,7 @@ html[dir="ltr"] .btn-episodes-pill .color-badge {
 .osd-episodes-btn:hover,
 .osd-episodes-btn:focus,
 .osd-episodes-btn.focused {
-  background-color: var(--primary);
+  background-color: var(--primary-accent);
   border-color: #ffffff;
   color: #ffffff;
 }
@@ -6393,8 +6405,12 @@ html[dir="ltr"] .btn-episodes-pill .color-badge {
   justify-content: space-between;
   padding-bottom: 16px;
   margin-bottom: 14px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--border-subtle);
   flex-shrink: 0;
+}
+
+.modal-settings-card .modal-body {
+  padding-bottom: 24px;
 }
 
 .program-episodes-title-col {

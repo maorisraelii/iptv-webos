@@ -2505,7 +2505,7 @@ class IPTVApp {
           '<button id="btn-av-showStreamStats" class="perf-option-btn ui-toggle-btn focusable" data-av-toggle="showStreamStats">' +
             '<span class="ui-toggle-text" style="display:flex;flex-direction:column;min-width:0;margin-left:12px;">' +
               '<span class="perf-opt-title">מד נתוני שידור חי (Stream Stats)</span>' +
-              '<span class="perf-opt-sub">מציג רזולוציה, קצב ביטים, באפר ו-Audio Gain במסך מלא</span>' +
+              '<span class="perf-opt-sub">מציג רזולוציה, קצב ביטים, FPS ובאפר במסך מלא</span>' +
             '</span>' +
             '<span class="ui-toggle-pill">כבוי</span>' +
           '</button>' +
@@ -6924,8 +6924,16 @@ class IPTVApp {
         }
       }
     }
+    const nextStatus = prog.status || 'live';
+    const pStop = typeof prog.stopMs === 'number' ? prog.stopMs : prog.stop;
+    const remMin = (nextStatus === 'live' && typeof pStop === 'number' && isFinite(pStop))
+      ? Math.max(0, Math.ceil((pStop - Date.now()) / 60000))
+      : -1;
+    const remText = remMin > 0 ? ('  •  נותרו ' + remMin + ' דק׳') : (remMin === 0 ? '  •  מסתיים כעת' : '');
+    const isEndingSoon = remMin >= 0 && remMin <= 5;
+
     this._setPreviewText('synTitle', epgEls.title, prog.title);
-    this._setPreviewText('synTime', epgEls.time, prog.startStr + ' - ' + prog.stopStr);
+    this._setPreviewText('synTime', epgEls.time, this._formatProgTimeRange(prog) + remText);
     if (epgEls.progress) {
       const rawPct = typeof prog.progressPercent === 'number' ? prog.progressPercent : (prog.status === 'past' ? 100 : 0);
       const intPct = Math.min(100, Math.max(0, Math.round(rawPct)));
@@ -6933,6 +6941,10 @@ class IPTVApp {
       if (this._previewHeaderCache.synPct !== pctStr) {
         this._previewHeaderCache.synPct = pctStr;
         epgEls.progress.style.width = pctStr;
+      }
+      if (this._previewHeaderCache.synEndingSoon !== isEndingSoon) {
+        this._previewHeaderCache.synEndingSoon = isEndingSoon;
+        epgEls.progress.classList.toggle('ending-soon', isEndingSoon);
       }
     }
     this._setPreviewText('synDesc', epgEls.desc, prog.desc || 'שידור ישיר בערוץ.');

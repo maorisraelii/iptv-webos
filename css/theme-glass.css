@@ -157,8 +157,8 @@ body {
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background-color: #FF375F;
-  box-shadow: 0 0 8px rgba(255, 55, 95, 0.68);
+  background-color: var(--primary-bright);
+  box-shadow: 0 0 8px var(--accent-glow);
   margin-left: 9px;
 }
 
@@ -1045,11 +1045,11 @@ html[dir="ltr"] .channel-vod-badge {
 .epg-synopsis {
   font-size: 18px;
   font-weight: 400;
-  line-height: 1.34;
+  line-height: 1.38;
   color: rgba(255, 255, 255, 0.88);
   display: -webkit-box;
-  -webkit-line-clamp: 4;
-  line-clamp: 4;
+  -webkit-line-clamp: 5;
+  line-clamp: 5;
   -webkit-box-orient: vertical;
   overflow: hidden;
   margin-bottom: 6px;
@@ -1477,15 +1477,15 @@ html:not(.tv-platform):not(.webos-device) .program-strip-item:hover .strip-item-
 
 .osd-card {
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.085) 0%, rgba(255, 255, 255, 0.02) 100%),
-    rgba(12, 17, 30, 0.78);
+    linear-gradient(180deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.025) 100%),
+    rgba(12, 17, 30, 0.82);
   -webkit-backdrop-filter: blur(28px) saturate(175%);
   backdrop-filter: blur(28px) saturate(175%);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-top-color: rgba(255, 255, 255, 0.30);
-  border-radius: 26px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-top: 1.5px solid rgba(255, 255, 255, 0.32);
+  border-radius: 24px;
   padding: 18px 26px;
-  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.20);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 
 .osd-surf-prompt {
@@ -1733,8 +1733,8 @@ html:not(.tv-platform):not(.webos-device) .program-strip-item:hover .strip-item-
   text-align: start;
   unicode-bidi: plaintext;
   display: -webkit-box;
-  -webkit-line-clamp: 5;
-  line-clamp: 5;
+  -webkit-line-clamp: 8;
+  line-clamp: 8;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -1805,10 +1805,10 @@ html:not(.tv-platform):not(.webos-device) .program-strip-item:hover .strip-item-
   align-items: center;
   background: var(--accent-pill-bg);
   border: 1px solid var(--accent-border);
-  padding: 5px 12px;
+  padding: 6px 14px;
   border-radius: 14px;
-  font-size: 15px;
-  line-height: 1.35;
+  font-size: 16px;
+  line-height: 1.38;
   font-weight: 600;
   color: var(--primary-bright);
 }
@@ -2777,7 +2777,8 @@ html:not(.tv-platform):not(.webos-device) .guide-prog-item:hover {
 
 .guide-action-hint {
   border-top: 1px solid rgba(255, 255, 255, 0.10);
-  padding-top: 12px;
+  padding-top: 10px;
+  margin-bottom: 16px;
   font-size: 18px;
   color: var(--accent-pill-text);
   line-height: 1.55;
@@ -3343,8 +3344,8 @@ html[dir="ltr"] #ui-sleep-options button:nth-child(4n) {
   border: 1px solid rgba(255, 255, 255, 0.11);
   border-top-color: rgba(255, 255, 255, 0.22);
   border-radius: 20px;
-  padding: 14px 20px;
-  margin-bottom: 12px;
+  padding: 12px 18px;
+  margin-bottom: 10px;
 }
 
 .perf-section-card h3,
@@ -3568,16 +3569,22 @@ html[dir="ltr"] #ui-sleep-options button:nth-child(4n) {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 14px;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.11);
   border-top-color: rgba(255, 255, 255, 0.22);
   border-radius: 18px;
-  padding: 12px 18px;
-  margin-bottom: 6px;
+  padding: 10px 18px;
+  margin-bottom: 8px;
 }
 
 .perf-cache-status {
-  font-size: 18px;
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 16px;
   font-weight: 600;
   color: var(--accent-pill-text);
 }
@@ -3585,6 +3592,7 @@ html[dir="ltr"] #ui-sleep-options button:nth-child(4n) {
 .perf-action-btns {
   display: flex;
   align-items: center;
+  flex-shrink: 0;
 }
 
 .perf-section-card .perf-action-btns .btn-tv-secondary:first-child,
@@ -5238,8 +5246,8 @@ html.ui-osd-clean .osd-card {
 }
 
 html.ui-osd-clean .osd-epg-desc {
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  -webkit-line-clamp: 8;
+  line-clamp: 8;
   margin-bottom: 8px;
 }
 
@@ -5307,8 +5315,8 @@ html.ui-osd-full .osd-schedule-grid {
 
 html.ui-osd-full .osd-epg-desc {
   display: -webkit-box !important;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
+  -webkit-line-clamp: 8;
+  line-clamp: 8;
 }
 
 html.ui-osd-full .osd-arrows-indicator {
@@ -7740,10 +7748,14 @@ html[dir="ltr"] .btn-episodes-pill .color-badge {
 .btn-episodes-pill:hover,
 .btn-episodes-pill:focus,
 .btn-episodes-pill.focused {
-  background: var(--primary);
+  background: var(--primary-accent);
   border-color: #ffffff;
   color: #ffffff;
   outline: none;
+}
+
+.details-top-row .btn-episodes-pill {
+  margin-right: auto;
 }
 
 .guide-episodes-btn {
@@ -7778,9 +7790,32 @@ html[dir="ltr"] .btn-episodes-pill .color-badge {
 .osd-episodes-btn:hover,
 .osd-episodes-btn:focus,
 .osd-episodes-btn.focused {
-  background: var(--primary);
+  background: var(--primary-accent);
   border-color: #ffffff;
   color: #ffffff;
+}
+
+.modal-settings-card .modal-body {
+  padding-bottom: 24px;
+}
+
+html[dir="ltr"] .osd-clock-box {
+  margin-right: 0;
+  padding-right: 0;
+  border-right: none;
+  margin-left: 18px;
+  padding-left: 18px;
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+html[dir="ltr"] .osd-episodes-btn .color-badge {
+  margin-left: 0;
+  margin-right: 7px;
+}
+
+html[dir="ltr"] .details-top-row .btn-episodes-pill {
+  margin-right: 0;
+  margin-left: auto;
 }
 
 .program-episodes-card {
