@@ -215,8 +215,20 @@ class VideoPlayer {
 
     this.bufferMode = this.loadBufferMode();
     this._ensureAvRuntimeState();
+    this._ensureInlineVideoAttrs();
     this.initListeners();
     this.startWatchdogAndQualityRamp();
+  }
+
+  _ensureInlineVideoAttrs() {
+    if (!this.video) return;
+    try {
+      this.video.playsInline = true;
+      if (typeof this.video.setAttribute === 'function') {
+        this.video.setAttribute('playsinline', '');
+        this.video.setAttribute('webkit-playsinline', '');
+      }
+    } catch (e) {}
   }
 
   _ensureAvRuntimeState() {
@@ -1135,6 +1147,14 @@ class VideoPlayer {
         }
       },
       stalled: () => {
+        if (this._isNativePlayback && this.currentProgramme && !this.userPaused && !this._catchupContinuationInFlight) {
+          const knownDur = this._getCatchupKnownDurationSec();
+          const ct = this.video && isFinite(this.video.currentTime) ? this.video.currentTime : 0;
+          if (knownDur > 10 && ct >= knownDur - 3.5) {
+            this.handleCatchupStreamBoundary(true);
+            return;
+          }
+        }
         this.updateProgressiveQualityByBuffer();
         this.nudgeIfBufferedAhead();
       },
@@ -1397,8 +1417,12 @@ class VideoPlayer {
 
           if (progStopMs > 0 && broadcastMs >= progStopMs) {
             this.handleCatchupStreamBoundary(false);
-          } else if (this._catchupLevelLive === false && knownDur > 10 && knownDur - ct <= 2.5) {
-            // Proactive continuation before VOD #EXT-X-ENDLIST playlist hits EOF and stalls
+          } else if (
+            knownDur > 10 &&
+            ((this._catchupLevelLive === false && knownDur - ct <= 2.5) ||
+              (this._isNativePlayback && isFinite(this.video.duration) && this.video.duration - ct <= 1.5))
+          ) {
+            // Proactive continuation before VOD #EXT-X-ENDLIST (Hls.js or iOS native HLS) hits EOF and stalls
             this.handleCatchupStreamBoundary(true);
             if (this._catchupContinuationInFlight || !this.currentProgramme) return;
           } else if (
@@ -1665,6 +1689,7 @@ class VideoPlayer {
     this._isAlreadyClean = false;
 
     if (this.video) {
+      this._ensureInlineVideoAttrs();
       this.video.muted = false;
     }
     this.triggerState('loading');
@@ -2011,6 +2036,7 @@ class VideoPlayer {
     }
     this._enteringNative = true;
     try {
+      this._ensureInlineVideoAttrs();
       this._isAlreadyClean = false;
       this._isNativePlayback = true;
       this._hlsWorkerActive = false;
