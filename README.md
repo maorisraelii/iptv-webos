@@ -2,7 +2,7 @@
   <img src="https://files.catbox.moe/f4jrx8.png" alt="IPTV Live TV App Icon" width="128" height="128" />
 </div>
 
-<h1 align="center">📺 Live TV for LG webOS, Android TV &amp; Web Browser (v5.9.0)</h1>
+<h1 align="center">📺 Live TV for LG webOS, Android TV &amp; Web Browser (v6.0.0)</h1>
 
 <p align="center">
   <strong>Smart, ultra-fast, native-feeling Live TV &amp; 7-Day Catch-Up IPTV player built for LG webOS Smart TVs (webOS 4.0 – webOS 24+), Android TV / Google TV, and Laptop/Desktop Web Browsers — featuring Classic &amp; Apple Liquid Glass themes, Info Bar Program Zapping, Auto-Healing EPG, Seamless Start-Over, Picture Calibration, Automatic Background OTA Updates, and an Android One-Click webOS Installer Wizard.</strong>
@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-5.9.0%20Unified-0284c7?style=for-the-badge" alt="Version 5.9.0" />
+  <img src="https://img.shields.io/badge/Version-6.0.0%20Unified-0284c7?style=for-the-badge" alt="Version 6.0.0" />
   <img src="https://img.shields.io/badge/Web%20App-GitHub%20Pages%20Live-0ea5e9?style=for-the-badge&logo=googlechrome" alt="Web App Live" />
   <img src="https://img.shields.io/badge/Platform-LG%20webOS%20TV-a50034?style=for-the-badge&logo=lg" alt="LG webOS" />
   <img src="https://img.shields.io/badge/Platform-Android%20TV%20%2F%20Google%20TV-16a34a?style=for-the-badge&logo=android" alt="Android TV" />
@@ -78,11 +78,11 @@
 
 ---
 
-### 🚀 What's New in v5.9.0
+### 🚀 What's New in v6.0.0 (incl. v5.9.0 &amp; v5.9.1)
 
 1. **Info Bar (OSD) Program Zapping &amp; Full 5-Line Synopsis (`js/app.js`, `js/remote.js`, `css/style.css`, `css/theme-glass.css`)**:
    - Browse past, current, and upcoming programmes directly inside the fullscreen Info Bar using **Left / Right** (`◄ / ►`) and press **OK** to launch Start-Over / Catch-Up immediately (`Back` exits program zapping first).
-   - Removed artificial width caps and expanded the synopsis to 5 full-width lines with remaining minutes (`נותרו X דק׳`), `.ending-soon` highlight (`<= 5` min left), and a 10px progress bar.
+   - Removed artificial width caps and `ui-osd-clean` / `ui-osd-full` 2–3 line overrides so the OSD synopsis renders up to 8 full-width lines without truncation, plus remaining minutes (`נותרו X דק׳`), `.ending-soon` highlight (`<= 5` min left), and a 10px progress bar.
 2. **Removed Misleading Red `LIVE` Badges Across All Views**:
    - Hidden `#preview-playing-status` and `#osd-live-badge` during normal playback and replaced pulsing red dots/labels on `.tag-live`, `.badge-live-now`, `.guide-status-badge.status-live`, and `.vod-type-pill.is-live` with clean accent styling — reserving prominent badges for active **Catch-Up / Start-Over / Pause / Seek** states.
 3. **Auto-Healing EPG Engine (`js/epg.js`)**:
@@ -91,8 +91,10 @@
    - Uses actual wall-clock `nowUnix` for `lutc` instead of future `stopUnix`, tracks `LEVEL_LOADED` `details.live`/`totalduration`, and seamlessly continues VOD/Event snapshots on the existing `Hls` instance (`_continueCatchupStream`) without freezing at the initiation timestamp or dropping audio/video, transitioning cleanly to live when caught up.
 5. **10-Foot Smart TV UX/UI &amp; Mali GPU Polish**:
    - Single-line bottom `#color-bar` without wrapping, decluttered channel preview card, fixed RTL/bidi (`7 ימי VOD` &amp; isolated time ranges), crisp high-contrast focus rings, and removed static `will-change: transform` on `.fullscreen-osd`.
-6. **Direct Native Audio Output**:
-   - Removed the Web Audio API normalization pipeline (`AudioContext`, `DynamicsCompressor`, `audioNormMode`, and channel loudness memory) for clean, direct native `<video>` audio output.
+6. **Complete Audio Normalization Purge &amp; Main-First OTA (`js/player.js`, `js/qr-ota.js`)**:
+   - Completely removed Web Audio API normalization (`AudioContext`, `DynamicsCompressor`, `audioNormMode`, `audioZapFade`, `audioDspBypass`, and channel loudness memory) for pure, direct native `<video>` audio output.
+   - Prioritized `raw.githubusercontent.com/.../main/ota-manifest.json` over the Gist so every release merged to `main` is delivered automatically to TVs.
+   - Fixed Settings modal &amp; 7-Day Guide bottom clipping, undefined CSS variables, Preview Card layout + remaining time, and Glass OSD specular styling.
 
 ---
 
@@ -221,11 +223,11 @@ No PC, no CLI, no IP typing, and no manual file transfers! Install directly from
 
 ---
 
-### 🚀 מה חדש בגרסה v5.9.0?
+### 🚀 מה חדש בגרסה v6.0.0 (כולל v5.9.0 ו-v5.9.1)?
 
 1. **זפזופ תוכניות ישירות מפס המידע (OSD) ותקציר מלא עד 5 שורות (`js/app.js`, `js/remote.js`, `css/style.css`, `css/theme-glass.css`)**:
    - דפדוף בין תוכניות העבר, ההווה והעתיד של הערוץ ישירות מתוך פס המידע עם חיצים **◄ / ►** ולחיצת **OK** להפעלת Start-Over / Catch-Up מיידית (`Back` יוצא ממצב הזפזופ תחילה).
-   - הוסרו מגבלות הרוחב והתקציר הורחב ל-5 שורות מלאות, בתוספת דקות שנותרו (`נותרו X דק׳`), הדגשת סיום קרוב (`<= 5` דקות) ופס התקדמות בעובי `10px`.
+   - הוסרו מגבלות הרוחב ודריסות השורות ב-`ui-osd-clean` / `ui-osd-full` כך שהתקציר מוצג במלואו (עד 8 שורות ללא חיתוך), בתוספת דקות שנותרו (`נותרו X דק׳`), הדגשת סיום קרוב (`<= 5` דקות) ופס התקדמות בעובי `10px`.
 2. **הסרת תגית ה-LIVE האדומה המטעה בכל המסכים**:
    - הוסתרו תגיות השידור החי האדומות המבלבלות ברשימת הערוצים, בכרטיס התצוגה ובפס המידע, והוחלפו תגיות אדומות נוספות בסגנון נקי ("משודר כעת") — כך שחיווי בולט מופיע רק במצבי **Catch-Up / Start-Over / השהיה / הרצה**.
 3. **ריפוי אוטומטי ללוח השידורים (EPG — `js/epg.js`)**:
@@ -234,8 +236,10 @@ No PC, no CLI, no IP typing, and no manual file transfers! Install directly from
    - שימוש ב-`nowUnix` בפועל עבור `lutc` והמשך רציף של זרם ה-HLS על אותו מופע נגן (`_continueCatchupStream`) ללא תקיעה בנקודת הזמן שבה הופעל הסטארט-אובר וללא נפילת שמע/וידאו, כולל מעבר חלק לשידור חי.
 5. **שדרוג UI/UX ל-10-foot TV ואופטימיזציית Mali GPU**:
    - סרגל תחתון (`#color-bar`) בשורה אחת ללא גלישה, ניקוי כפילויות בכרטיס הערוץ, תיקוני Bidi (`7 ימי VOD` ובידוד טווחי שעות), טבעות פוקוס חדות והסרת `will-change: transform` סטטי מפס המידע.
-6. **פלט שמע ישיר ונקי מהנגן**:
-   - הוסר לחלוטין מנגנון נרמול הסאונד ב-Web Audio API וזיכרון העוצמה לערוצים לטובת שמע ישיר ונקי מ-`<video>`.
+6. **ניקוי מוחלט של נרמול הסאונד ו-OTA אוטומטי מ-`main` (`js/player.js`, `js/qr-ota.js`)**:
+   - הוסרו לחלוטין מנגנון נרמול הסאונד, `audioZapFade`, `audioDspBypass` וזיכרון העוצמה לערוצים לטובת שמע ישיר ונקי מ-`<video>`.
+   - בדיקת ה-OTA פונה כעת קודם כל ל-`ota-manifest.json` ב-`main` (עם Gist כגיבוי) כך שכל גרסה חדשה מתקבלת אוטומטית.
+   - תוקנו חיתוכים במודאל ההגדרות ובמדריך 7 הימים, משתני CSS חסרים, הוספו דקות שנותרו בכרטיס הערוץ ושודרג עיצוב ה-OSD ב-Apple Liquid Glass.
 
 ---
 

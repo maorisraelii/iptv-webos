@@ -7,14 +7,14 @@
  *  2. Split-screen Preview Window Resolution Capping (setPreviewMode + _applyPreviewLevelCap)
  *  3. Offload TS demuxing from main UI thread via Web Worker (enableWorker)
  *  4. Disable unused HLS text/subtitle parsers on TV (WebVTT, IMSC1, CEA-708)
- *  5. Direct Hardware Audio Bypass (audioDspBypass + direct hardware video.volume trim/gain)
+ *  5. Pure native <video> audio output (zero Web Audio interception or volume manipulation)
  *  6. Low-RAM webOS MSE Buffer ceiling (16MB / 14s forward / 6s back buffer)
  *  7. Rapid Channel-Zap Coalescing (zapCoalesceMs + immediate in-flight abort)
  *  8. Fast Hls instance reuse (_canReuseHlsInstance: stopLoad -> loadSource -> startLoad(-1))
  *  9. Instant first-frame start (startLevel: 0 + capLevelToPlayerSize when previewing)
  * 10. Skip redundant video.load() on clean transitions when no native src was attached
- * 11. Bounded 300-entry LRU loudness dictionary + >=12s debounced localStorage flash writes
- * 12. Adaptive RMS loudness sampling interval (450ms on TV vs 250ms on desktop)
+ * 11. Zero-allocation video/HLS listener reuse across channel zaps
+ * 12. Proactive mid-program Start-Over HLS continuation & live-edge transition
  * 13. Immediate watchdogInterval fast-pause when idle, user-paused, or in power-save
  * 14. Cached bound video DOM & HLS instance event listeners (zero per-play closure allocations)
  * 15. Throttled getStreamStats() (>=950ms memoized snapshot, zero getVideoPlaybackQuality spam)
@@ -35,8 +35,6 @@ const PLAYER_AV_PREFS_KEY = 'zenplay_av_prefs_v1';
 const PLAYER_BW_SEED_KEY = 'zenplay_last_bw_est';
 
 const PLAYER_BW_SAVE_INTERVAL_MS = 30000;
-const PLAYER_ZAP_FADE_MS = 280;
-const PLAYER_ZAP_FADE_START = 0.15;
 const PLAYER_STREAM_STATS_TTL_MS = 950;
 const PLAYER_MAX_PRECONNECT_LINKS = 4;
 const PLAYER_RAPID_ZAP_WINDOW_MS = 45;
@@ -50,7 +48,6 @@ const RE_CATCHUP_DURATION = /\$\{duration\}|\{duration\}/gi;
 const RE_CATCHUP_OFFSET = /\$\{offset\}|\{offset\}/gi;
 
 const PLAYER_DEFAULT_AV_PREFS = {
-  audioZapFade: true,
   videoQualityMode: 'smart',
   streamLatencyMode: 'standard',
   memorySaverMode: 'auto'
@@ -59,7 +56,6 @@ const PLAYER_DEFAULT_AV_PREFS = {
 const PLAYER_DEFAULT_WEBOS_PERF_CFG = {
   preferNativeHls: false,
   previewMaxHeight: 0,
-  audioDspBypass: true,
   enableHlsWorker: true,
   lowRamBuffer: false,
   zapCoalesceMs: 0,
@@ -211,15 +207,10 @@ class VideoPlayer {
     // Cached DOM & HLS event listeners
     this._boundVideoListeners = null;
     this._boundWatchdogTick = null;
-    this._boundZapFadeStep = null;
 
-    // AV Quality Engine + webOS Perf runtime state (100% direct native <video> audio)
+    // AV Quality Engine + webOS Perf runtime state (100% pure native <video> audio)
     this._avPrefs = null;
     this._webosPerfCfg = null;
-    this._zapFadeFactor = 1.0;
-    this._zapFadeTimer = null;
-    this._zapFadeRaf = null;
-    this._zapFadeStartMs = 0;
     this._isPowerSaveMode = false;
 
     this.bufferMode = this.loadBufferMode();
@@ -254,9 +245,6 @@ class VideoPlayer {
     if (typeof this._lastPreconnectOrigin !== 'string') {
       this._lastPreconnectOrigin = '';
     }
-    if (typeof this._zapFadeFactor !== 'number' || !isFinite(this._zapFadeFactor)) {
-      this._zapFadeFactor = 1.0;
-    }
     if (typeof this._isAlreadyClean !== 'boolean') {
       this._isAlreadyClean = false;
     }
@@ -288,7 +276,6 @@ class VideoPlayer {
     return {
       preferNativeHls: parsePerfBool(src.preferNativeHls, fallback.preferNativeHls),
       previewMaxHeight: previewMaxHeight,
-      audioDspBypass: parsePerfBool(src.audioDspBypass, fallback.audioDspBypass),
       enableHlsWorker: src.enableHlsWorker === undefined ? Boolean(fallback.enableHlsWorker) : parsePerfBool(src.enableHlsWorker, fallback.enableHlsWorker),
       lowRamBuffer: parsePerfBool(src.lowRamBuffer, fallback.lowRamBuffer),
       zapCoalesceMs: zapCoalesceMs,
@@ -302,7 +289,6 @@ class VideoPlayer {
     return {
       preferNativeHls: cfg.preferNativeHls,
       previewMaxHeight: cfg.previewMaxHeight,
-      audioDspBypass: cfg.audioDspBypass,
       enableHlsWorker: cfg.enableHlsWorker,
       lowRamBuffer: cfg.lowRamBuffer,
       zapCoalesceMs: cfg.zapCoalesceMs,
@@ -535,7 +521,6 @@ class VideoPlayer {
     const fallback = base || PLAYER_DEFAULT_AV_PREFS;
     const src = raw && typeof raw === 'object' ? raw : {};
     return {
-      audioZapFade: typeof src.audioZapFade === 'boolean' ? src.audioZapFade : Boolean(fallback.audioZapFade),
       videoQualityMode: PLAYER_QUALITY_MODES[src.videoQualityMode] ? src.videoQualityMode : fallback.videoQualityMode,
       streamLatencyMode: PLAYER_LATENCY_MODES[src.streamLatencyMode] ? src.streamLatencyMode : fallback.streamLatencyMode,
       memorySaverMode: PLAYER_MEMORY_MODES[src.memorySaverMode] ? src.memorySaverMode : fallback.memorySaverMode
@@ -556,7 +541,6 @@ class VideoPlayer {
   getAvPrefs() {
     this._ensureAvRuntimeState();
     return {
-      audioZapFade: this._avPrefs.audioZapFade,
       videoQualityMode: this._avPrefs.videoQualityMode,
       streamLatencyMode: this._avPrefs.streamLatencyMode,
       memorySaverMode: this._avPrefs.memorySaverMode
@@ -590,14 +574,19 @@ class VideoPlayer {
               const keys = Object.keys(existingObj);
               for (let i = 0; i < keys.length; i++) {
                 const k = keys[i];
-                if (k !== 'audioNormMode' && k !== 'audioVoiceBoost') {
+                if (
+                  k !== 'audioNormMode' &&
+                  k !== 'audioVoiceBoost' &&
+                  k !== 'audioZapFade' &&
+                  k !== 'webAudioBypass' &&
+                  k !== 'audioBypassWebAudio'
+                ) {
                   merged[k] = existingObj[k];
                 }
               }
             }
           } catch (e) {}
         }
-        merged.audioZapFade = next.audioZapFade;
         merged.videoQualityMode = next.videoQualityMode;
         merged.streamLatencyMode = next.streamLatencyMode;
         merged.memorySaverMode = next.memorySaverMode;
@@ -605,87 +594,12 @@ class VideoPlayer {
       }
     } catch (e) {}
 
-    if (!next.audioZapFade) {
-      this._cancelZapFade();
-      this._zapFadeFactor = 1.0;
-    }
-
-    this.applyEffectiveVolume();
-
     if (this.hls) {
       this._applyHlsConfigTuning(this._hlsIsCatchup);
     }
     this.applyVideoQualityMode();
 
     return this.getAvPrefs();
-  }
-
-  _isAudioDspBypassed() {
-    return true;
-  }
-
-  applyEffectiveVolume() {
-    this._ensureAvRuntimeState();
-    const fadeFactor = Math.max(0.15, Math.min(1.0, this._zapFadeFactor));
-    const targetVol = Math.max(0.05, Math.min(1.0, fadeFactor));
-    if (this.video) {
-      try {
-        if (typeof this.video.volume !== 'number' || Math.abs(this.video.volume - targetVol) > 0.0005) {
-          this.video.volume = targetVol;
-        }
-      } catch (e) {}
-    }
-    return targetVol;
-  }
-
-  _cancelZapFade() {
-    if (this._zapFadeTimer) {
-      clearTimeout(this._zapFadeTimer);
-      this._zapFadeTimer = null;
-    }
-    if (this._zapFadeRaf && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
-      try {
-        window.cancelAnimationFrame(this._zapFadeRaf);
-      } catch (e) {}
-      this._zapFadeRaf = null;
-    }
-  }
-
-  startSoftZapFade() {
-    this._ensureAvRuntimeState();
-    this._cancelZapFade();
-
-    if (!this._avPrefs.audioZapFade) {
-      this._zapFadeFactor = 1.0;
-      this.applyEffectiveVolume();
-      return;
-    }
-
-    this._isAlreadyClean = false;
-    this._zapFadeFactor = PLAYER_ZAP_FADE_START;
-    this._zapFadeStartMs = Date.now();
-    this.applyEffectiveVolume();
-
-    if (!this._boundZapFadeStep) {
-      this._boundZapFadeStep = () => {
-        this._zapFadeTimer = null;
-        this._zapFadeRaf = null;
-        if (this._isCleaningUp || !this._avPrefs || !this._avPrefs.audioZapFade) {
-          this._zapFadeFactor = 1.0;
-          this.applyEffectiveVolume();
-          return;
-        }
-        const elapsed = Math.max(0, Date.now() - this._zapFadeStartMs);
-        const progress = Math.min(1, elapsed / PLAYER_ZAP_FADE_MS);
-        this._zapFadeFactor = PLAYER_ZAP_FADE_START + (1.0 - PLAYER_ZAP_FADE_START) * progress;
-        this.applyEffectiveVolume();
-        if (progress < 1) {
-          this._zapFadeTimer = setTimeout(this._boundZapFadeStep, 18);
-        }
-      };
-    }
-
-    this._zapFadeTimer = setTimeout(this._boundZapFadeStep, 18);
   }
 
   _isPowerSaveActive() {
@@ -763,7 +677,6 @@ class VideoPlayer {
     this._ensureAvRuntimeState();
     if (!isHls || isCatchup) return false;
     if (!this._webosPerfCfg || !this._webosPerfCfg.preferNativeHls) return false;
-    if (!this._isAudioDspBypassed()) return false;
     return this._supportsNativeHls();
   }
 
@@ -1144,7 +1057,6 @@ class VideoPlayer {
 
     return {
       playbackEngine: playbackEngine,
-      webAudioAttached: false,
       hlsWorker: Boolean(this.hls && !this._isNativePlayback && this._hlsWorkerActive),
       currentLevelHeight: currentLevelHeight,
       previewCapped: previewCapped,
@@ -1174,7 +1086,6 @@ class VideoPlayer {
     return {
       trimmed: true,
       backBufferLength: backBuf,
-      learnedEntries: 0,
       bufferedSec: Math.round(this.getForwardBufferSeconds() * 10) / 10
     };
   }
@@ -1201,7 +1112,6 @@ class VideoPlayer {
         this._isPlaying = true;
         this._inFlightLoad = false;
         this._streamStatsCache = null;
-        this.applyEffectiveVolume();
         this.triggerState('playing');
       },
       timeupdate: () => {
@@ -1348,6 +1258,7 @@ class VideoPlayer {
     ) {
       try {
         this._inFlightLoad = true;
+        this.hls._zenplayUrl = nextUrl;
         this.hls.stopLoad();
         this.hls.loadSource(nextUrl);
         if (typeof this.hls.startLoad === 'function') {
@@ -1464,12 +1375,9 @@ class VideoPlayer {
         // Smoothly ramp quality up/down as buffer accumulates
         this.updateProgressiveQualityByBuffer();
 
-        // Hardware Audio Watchdog: prevent silent muted drop without clobbering trim or zap fade
-        if (this.video && !this.userPaused) {
-          if (this.video.muted) {
-            this.video.muted = false;
-          }
-          this.applyEffectiveVolume();
+        // Hardware Audio Watchdog: prevent silent muted drop
+        if (this.video && !this.userPaused && this.video.muted) {
+          this.video.muted = false;
         }
 
         const ct = this.video.currentTime || 0;
@@ -1556,7 +1464,6 @@ class VideoPlayer {
           if (start > cur + 0.1 && start - cur < 4.5 && end > start + 0.5) {
             this.video.currentTime = start + 0.15;
             this.video.muted = false;
-            this.applyEffectiveVolume();
             const p = this.video.play();
             if (p && typeof p.catch === 'function') p.catch(function () {});
             return true;
@@ -1591,8 +1498,6 @@ class VideoPlayer {
     clearTimeout(this._zapCoalesceTimer);
     this._zapCoalesceTimer = null;
     this._pendingCatchupTargetMs = 0;
-    this._cancelZapFade();
-    this._zapFadeFactor = 1.0;
   }
 
   safePlayWithUnmute() {
@@ -1610,14 +1515,12 @@ class VideoPlayer {
               this._unmuteTimer = null;
               if (this.video && !this.userPaused) {
                 this.video.muted = false;
-                this.applyEffectiveVolume();
               }
             }, 100);
           })
           .catch(() => {
             if (this.video && !this.userPaused) {
               this.video.muted = false;
-              this.applyEffectiveVolume();
             }
           });
       });
@@ -1764,7 +1667,6 @@ class VideoPlayer {
     if (this.video) {
       this.video.muted = false;
     }
-    this.startSoftZapFade();
     this.triggerState('loading');
 
     const attachNow = () => {
@@ -1882,12 +1784,13 @@ class VideoPlayer {
 
       if (reuseExisting && this.hls) {
         this._hlsReused = true;
+        this.hls._zenplayUrl = url;
         this.hls.stopLoad();
         this._applyHlsConfigTuning(isCatchup);
         this.applyVideoQualityMode();
         this.hls.loadSource(url);
         if (typeof this.hls.startLoad === 'function') {
-          this.hls.startLoad(-1);
+          this.hls.startLoad(isCatchup ? 0 : -1);
         }
         return;
       }
@@ -1944,15 +1847,17 @@ class VideoPlayer {
       this.hls = new window.Hls(hlsConfig);
 
       const hlsInstance = this.hls;
+      hlsInstance._zenplayUrl = url;
       hlsInstance.attachMedia(this.video);
       hlsInstance.on(window.Hls.Events.MEDIA_ATTACHED, () => {
         if (this.hls === hlsInstance && this._currentUrl) {
+          hlsInstance._zenplayUrl = this._currentUrl;
           hlsInstance.loadSource(this._currentUrl);
         }
       });
 
       hlsInstance.on(window.Hls.Events.MANIFEST_PARSED, () => {
-        if (this.hls !== hlsInstance) return;
+        if (this.hls !== hlsInstance || hlsInstance._zenplayUrl !== this._currentUrl) return;
         this._inFlightLoad = false;
         this._catchupContinuationInFlight = false;
         this._buildLevelHeightCache(hlsInstance.levels || []);
@@ -1966,7 +1871,7 @@ class VideoPlayer {
       });
 
       hlsInstance.on(window.Hls.Events.LEVEL_LOADED, (event, data) => {
-        if (this.hls !== hlsInstance) return;
+        if (this.hls !== hlsInstance || hlsInstance._zenplayUrl !== this._currentUrl) return;
         if (data && data.details) {
           this._catchupLevelLive = Boolean(data.details.live);
           this._catchupLevelDuration =
@@ -1977,23 +1882,21 @@ class VideoPlayer {
       });
 
       hlsInstance.on(window.Hls.Events.AUDIO_TRACK_LOADED, () => {
-        if (this.hls !== hlsInstance) return;
+        if (this.hls !== hlsInstance || hlsInstance._zenplayUrl !== this._currentUrl) return;
         if (this.video && !this.userPaused) {
           this.video.muted = false;
-          this.applyEffectiveVolume();
         }
       });
 
       hlsInstance.on(window.Hls.Events.AUDIO_TRACK_SWITCHED, () => {
-        if (this.hls !== hlsInstance) return;
+        if (this.hls !== hlsInstance || hlsInstance._zenplayUrl !== this._currentUrl) return;
         if (this.video && !this.userPaused) {
           this.video.muted = false;
-          this.applyEffectiveVolume();
         }
       });
 
       hlsInstance.on(window.Hls.Events.FRAG_BUFFERED, () => {
-        if (this.hls !== hlsInstance) return;
+        if (this.hls !== hlsInstance || hlsInstance._zenplayUrl !== this._currentUrl) return;
         this.retryCount = 0;
         this._inFlightLoad = false;
         if (typeof hlsInstance.bandwidthEstimate === 'number' && isFinite(hlsInstance.bandwidthEstimate)) {
@@ -2064,7 +1967,6 @@ class VideoPlayer {
             this.hls.recoverMediaError();
             if (this.video && !this.userPaused) {
               this.video.muted = false;
-              this.applyEffectiveVolume();
             }
             return;
           }
@@ -2117,7 +2019,6 @@ class VideoPlayer {
       this._nativeSrcAttached = true;
       this.video.load();
       this.video.muted = false;
-      this.applyEffectiveVolume();
       this.safePlayWithUnmute();
     } catch (e) {
       this.handlePlaybackError('שגיאה בהפעלת הנגן');
@@ -2158,7 +2059,7 @@ class VideoPlayer {
     this._streamStatsCache = null;
     if (this.video.paused) {
       this.userPaused = false;
-      this.applyEffectiveVolume();
+      this.video.muted = false;
       const p = this.video.play();
       if (p && typeof p.catch === 'function') p.catch(function () {});
       this.triggerState('playing');
@@ -2177,10 +2078,12 @@ class VideoPlayer {
 
   seekCatchup(deltaSeconds) {
     if (!this.currentProgramme || !this.currentChannel) return 0;
+    const progStartMs = this._resolveProgrammeEpochMs(this.currentProgramme, 'startMs', 'start', '_cachedStartMs');
+    const progStopMs = this._resolveProgrammeEpochMs(this.currentProgramme, 'stopMs', 'stop', '_cachedStopMs');
     const streamOrigin =
       this._streamCatchupOriginMs ||
       this.catchupOriginStartMs ||
-      this.currentProgramme.startMs ||
+      progStartMs ||
       Date.now();
     if (!this._streamCatchupOriginMs) {
       this._streamCatchupOriginMs = streamOrigin;
@@ -2188,10 +2091,10 @@ class VideoPlayer {
 
     const nowMs = Date.now();
     const curBroadcastMs = this.getCurrentCatchupBroadcastMs();
-    const minMs = this.currentProgramme.startMs || streamOrigin;
+    const minMs = progStartMs || streamOrigin;
     const maxMs = Math.max(
       minMs,
-      Math.min(this.currentProgramme.stopMs || nowMs, nowMs - 3000)
+      Math.min(progStopMs || nowMs, nowMs - 3000)
     );
     const targetBroadcastMs = Math.max(
       minMs,
@@ -2208,8 +2111,11 @@ class VideoPlayer {
         }
       }
     } catch (e) {}
+    if (maxSeek <= 0 && this._catchupLevelDuration > 0) {
+      maxSeek = this._catchupLevelDuration;
+    }
 
-    if (targetOffsetSec >= 0 && (maxSeek <= 0 || targetOffsetSec <= maxSeek - 0.5)) {
+    if (targetOffsetSec >= 0 && (maxSeek > 0 ? targetOffsetSec <= maxSeek - 0.5 : targetOffsetSec <= 5)) {
       clearTimeout(this._catchupSeekDebounceTimer);
       this._catchupSeekDebounceTimer = null;
       this._pendingCatchupTargetMs = 0;
@@ -2378,7 +2284,6 @@ class VideoPlayer {
       this._networkRetryTimer ||
       this._unmuteTimer ||
       this._catchupSeekDebounceTimer ||
-      this._zapFadeTimer ||
       this._zapCoalesceTimer
     );
     const rawAttrSrc = this.video && typeof this.video.getAttribute === 'function' ? this.video.getAttribute('src') : '';
@@ -2454,7 +2359,6 @@ class VideoPlayer {
             this.video.load();
           }
           this.video.muted = false;
-          this.applyEffectiveVolume();
         } catch (e) {}
       }
       this._isAlreadyClean = true;
@@ -2504,7 +2408,6 @@ class VideoPlayer {
     if (!this.video) return;
     try {
       this.video.muted = false;
-      this.applyEffectiveVolume();
       if (this.hls && (this.video.error || this.video.readyState < 2 || this.stallTicks >= 2)) {
         try {
           this.hls.recoverMediaError();
@@ -2516,7 +2419,6 @@ class VideoPlayer {
           p.catch(() => {
             if (!this.video || this.userPaused) return;
             this.video.muted = false;
-            this.applyEffectiveVolume();
             this.video.play().catch(function () {});
           });
         }
