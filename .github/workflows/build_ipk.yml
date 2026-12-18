@@ -36,7 +36,7 @@ jobs:
       - name: Prepare Clean App Directory
         run: |
           mkdir -p dist
-          cp -r index.html manager.html remote.html ota-manifest.json epg-il.xml appinfo.json app-config.json css js icon.png largeIcon.png dist/
+          cp -r index.html manager.html remote.html manifest.json altstore-source.json ota-manifest.json epg-il.xml appinfo.json app-config.json css js icon.png largeIcon.png dist/
 
       - name: Build webOS IPK Package
         id: build-ipk
@@ -111,6 +111,7 @@ jobs:
           mkdir -p _site _site/tv
           touch _site/.nojekyll
           cp -r dist/* _site/
+          cp -r screenshots _site/
           cp IPTV-Live-webOS.ipk _site/
           cat << 'EOF' > _site/tv/index.html
           <!DOCTYPE html>

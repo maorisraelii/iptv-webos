@@ -1,0 +1,40 @@
+{
+  "name": "IPTV Live TV",
+  "identifier": "com.iptv.livetv.source",
+  "subtitle": "Live TV & 7-Day Catch-Up IPTV Player for iOS",
+  "description": "Official SideStore & AltStore source for IPTV Live TV (SwiftUI + AVKit) with RTL Hebrew UI, 7-Day Catch-Up/Start-Over, AirPlay, and Picture-in-Picture.",
+  "sourceURL": "https://maorisraelii.github.io/iptv-webos/altstore-source.json",
+  "iconURL": "https://maorisraelii.github.io/iptv-webos/largeIcon.png",
+  "website": "https://github.com/maorisraelii/iptv-webos",
+  "tintColor": "#0284c7",
+  "apps": [
+    {
+      "name": "IPTV Live TV",
+      "bundleIdentifier": "com.iptv.livetv.ios",
+      "developerName": "Maor Israeli",
+      "subtitle": "Live TV, 7-Day Catch-Up & Start-Over",
+      "localizedDescription": "Smart, ultra-fast Live TV & 7-Day Catch-Up IPTV player built natively with SwiftUI & AVKit for iPhone and iPad. Features RTL Hebrew UI, M3U/XMLTV support, AirPlay, Picture-in-Picture, 7-Day Guide, and seamless Start-Over.",
+      "iconURL": "https://maorisraelii.github.io/iptv-webos/largeIcon.png",
+      "tintColor": "#0284c7",
+      "category": "entertainment",
+      "screenshotURLs": [
+        "https://maorisraelii.github.io/iptv-webos/screenshots/v6-mobile-portrait.png"
+      ],
+      "versions": [
+        {
+          "version": "6.1.1",
+          "date": "2026-12-17",
+          "size": 4000000,
+          "downloadURL": "https://github.com/maorisraelii/iptv-webos/releases/latest/download/IPTV-Live-iOS.ipa",
+          "minOSVersion": "16.0",
+          "localizedDescription": "v6.1.1: Native SwiftUI + AVKit iPhone/iPad build with AirPlay, PiP, 7-Day Guide & VOD, OSD program zapping, and seamless Start-Over."
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {}
+      }
+    }
+  ],
+  "news": []
+}
