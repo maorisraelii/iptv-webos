@@ -42,16 +42,31 @@
           typeof window.AndroidTvHost.isPhoneDevice === 'function' &&
           window.AndroidTvHost.isPhoneDevice()
         );
-        var isMobilePhoneUa = /iPhone|iPod|Android.*Mobile|Mobile/i.test(ua);
+        var isIpad = /iPad/i.test(ua) || Boolean(navigator && navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        var isMobilePhoneUa = /iPhone|iPod|Android.*Mobile/i.test(ua);
+        var initW = window.innerWidth || 0;
+        var hasTouch = 'ontouchstart' in window || (navigator && navigator.maxTouchPoints > 0);
+        var isTabletTouch =
+          !isWebOS &&
+          !isAndroidTv &&
+          !isMobilePhoneUa &&
+          (isIpad || (initW >= 700 && navigator && navigator.maxTouchPoints > 1));
         var isNarrowTouch =
           !isWebOS &&
           (!isAndroidTv || isPhoneHost) &&
+          !isTabletTouch &&
           typeof window.matchMedia === 'function' &&
           window.matchMedia('(max-width: 900px)').matches &&
-          ('ontouchstart' in window || (navigator && navigator.maxTouchPoints > 0));
-        if (isPhoneHost || (!isWebOS && !isAndroidTv && (isMobilePhoneUa || isNarrowTouch))) {
+          hasTouch;
+        var isPhoneTouch = Boolean(isPhoneHost || (!isWebOS && !isAndroidTv && !isTabletTouch && (isMobilePhoneUa || isNarrowTouch)));
+        if (isTabletTouch) {
+          doc.classList.add('tablet-touch-ui');
+          window.__IPTV_IS_TABLET_TOUCH = true;
+        } else if (isPhoneTouch) {
           doc.classList.add('mobile-phone-ui');
           window.__IPTV_IS_MOBILE_PHONE = true;
+        }
+        if (isTabletTouch || isPhoneTouch) {
           var vpMeta = document.getElementById('app-viewport-meta');
           if (vpMeta) {
             vpMeta.setAttribute(
@@ -642,7 +657,7 @@
         </div>
         <span id="active-category-title" class="header-view-label">כל הערוצים</span>
         <span id="channel-list-count" class="header-count-pill">0 ערוצים</span>
-        <span id="header-version-badge" class="header-version-pill">v6.1.1</span>
+        <span id="header-version-badge" class="header-version-pill">v6.2.0</span>
       </div>
 
       <div class="header-left">
@@ -800,7 +815,7 @@
             <span id="osd-live-badge" class="osd-live-tag hidden"></span>
             <span id="osd-channel-category" class="osd-quality-tag">HD</span>
             <span id="osd-vod-badge" class="channel-vod-badge hidden">VOD 7d</span>
-            <span id="osd-version-badge" class="osd-version-tag">v6.1.1</span>
+            <span id="osd-version-badge" class="osd-version-tag">v6.2.0</span>
           </div>
 
           <!-- OSD EPG Current Programme with Start & End Time -->
@@ -838,7 +853,7 @@
           <!-- OSD Remote Legend Line & Active Version Info -->
           <div class="osd-sub-line">
             <span id="osd-remote-hint" class="osd-hint"><strong>▲▼</strong> ערוצים • <strong>◀▶</strong> דפדוף בתוכניות • <strong>OK</strong> פאוז/נגן • <strong>אדום</strong> סטארט אובר • <strong>צהוב</strong> מדריך • <strong>כחול</strong> כל הפרקים</span>
-            <span id="osd-footer-version" class="osd-footer-ver">גרסה v6.1.1</span>
+            <span id="osd-footer-version" class="osd-footer-ver">גרסה v6.2.0</span>
           </div>
         </div>
 
@@ -2120,7 +2135,7 @@
             <div class="about-app-icon">TV</div>
             <div class="about-title-col" style="flex:1;">
               <div class="about-app-name">Live TV — LG webOS Broadcast Player</div>
-              <div id="about-version-text" class="about-app-version">גרסה v6.1.1 • גרסה מאוחדת (קלאסי + Apple Liquid Glass) • עדכוני OTA פעילים</div>
+              <div id="about-version-text" class="about-app-version">גרסה v6.2.0 • גרסה מאוחדת (קלאסי + Apple Liquid Glass) • עדכוני OTA פעילים</div>
             </div>
             <div class="about-header-actions">
               <button id="btn-open-issue-report" class="btn-tv-secondary focusable" style="margin-left:10px;">דווח על תקלה (שלח לוג)</button>

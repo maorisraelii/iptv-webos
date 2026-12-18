@@ -107,3 +107,90 @@ jobs:
           if gh release view "beta-latest" >/dev/null 2>&1; then
             gh release upload "beta-latest" IPTV-Live-iOS.ipa IPTV-Live-tvOS.ipa --clobber
           fi
+
+  verify-apple-simulators:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: apple
+        run: xcodegen generate
+
+      - name: Select available iPad Simulator
+        id: select-ipad
+        run: |
+          IPAD_UDID=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          for runtime, devices in sorted(data.get("devices", {}).items(), reverse=True):
+              if "iOS" not in runtime:
+                  continue
+              for dev in devices:
+                  if dev.get("isAvailable") and "iPad" in dev.get("name", ""):
+                      print(dev["udid"])
+                      sys.exit(0)
+          sys.exit(1)
+          ')
+          echo "IPAD_UDID=$IPAD_UDID" >> "$GITHUB_ENV"
+          echo "Selected iPad Simulator UDID: $IPAD_UDID"
+
+      - name: Run Swift unit tests (SharedEngineTests)
+        working-directory: apple
+        run: |
+          xcodebuild test \
+            -project IPTVLiveTV.xcodeproj \
+            -scheme IPTVLiveTV-iOS \
+            -destination "platform=iOS Simulator,id=$IPAD_UDID" \
+            -derivedDataPath build/ios-test \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO
+
+      - name: Build iOS app for iPad Simulator
+        working-directory: apple
+        run: |
+          xcodebuild \
+            -project IPTVLiveTV.xcodeproj \
+            -scheme IPTVLiveTV-iOS \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination "platform=iOS Simulator,id=$IPAD_UDID" \
+            -derivedDataPath build/ios-sim \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: Boot iPad Simulator, launch app, verify process, and capture screenshot
+        run: |
+          xcrun simctl boot "$IPAD_UDID" || true
+          xcrun simctl bootstatus "$IPAD_UDID" -b
+          xcrun simctl install "$IPAD_UDID" apple/build/ios-sim/Build/Products/Debug-iphonesimulator/IPTVLiveTV.app
+          xcrun simctl launch "$IPAD_UDID" com.iptv.livetv.ios
+          sleep 4
+          xcrun simctl spawn "$IPAD_UDID" launchctl list | grep -q "com.iptv.livetv.ios"
+          xcrun simctl io "$IPAD_UDID" screenshot ipad-simulator.png
+
+      - name: Upload iPad Simulator screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: iPad-Simulator-Screenshot
+          path: ipad-simulator.png
+
+      - name: Build tvOS app for Apple TV Simulator
+        working-directory: apple
+        run: |
+          xcodebuild \
+            -project IPTVLiveTV.xcodeproj \
+            -scheme IPTVLiveTV-tvOS \
+            -configuration Debug \
+            -sdk appletvsimulator \
+            -destination 'generic/platform=tvOS Simulator' \
+            -derivedDataPath build/tvos-sim \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build

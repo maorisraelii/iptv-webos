@@ -22,12 +22,12 @@
       ],
       "versions": [
         {
-          "version": "6.1.1",
+          "version": "6.2.0",
           "date": "2026-12-17",
           "size": 4000000,
           "downloadURL": "https://github.com/maorisraelii/iptv-webos/releases/latest/download/IPTV-Live-iOS.ipa",
           "minOSVersion": "16.0",
-          "localizedDescription": "v6.1.1: Native SwiftUI + AVKit iPhone/iPad build with AirPlay, PiP, 7-Day Guide & VOD, OSD program zapping, and seamless Start-Over."
+          "localizedDescription": "v6.2.0: Live TV Timeshift Rewind, dedicated iPad Split-View UI, AirPlay, PiP, 7-Day Guide & VOD, and seamless Start-Over."
         }
       ],
       "appPermissions": {

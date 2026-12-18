@@ -138,6 +138,8 @@ class VideoPlayer {
     this._streamCatchupOriginMs = 0;
     this._pendingCatchupTargetMs = 0;
     this._catchupSeekDebounceTimer = null;
+    this._liveRewindPendingSec = 0;
+    this._liveRewindTimer = null;
     this._lastBoundaryCheckMs = 0;
     this._catchupLevelLive = null;
     this._catchupLevelDuration = 0;
@@ -1510,6 +1512,12 @@ class VideoPlayer {
     }
   }
 
+  _clearLiveRewind() {
+    clearTimeout(this._liveRewindTimer);
+    this._liveRewindTimer = null;
+    this._liveRewindPendingSec = 0;
+  }
+
   clearTimers() {
     clearTimeout(this.retryTimer);
     this.retryTimer = null;
@@ -1519,6 +1527,7 @@ class VideoPlayer {
     this._unmuteTimer = null;
     clearTimeout(this._catchupSeekDebounceTimer);
     this._catchupSeekDebounceTimer = null;
+    this._clearLiveRewind();
     clearTimeout(this._zapCoalesceTimer);
     this._zapCoalesceTimer = null;
     this._pendingCatchupTargetMs = 0;
@@ -1618,6 +1627,7 @@ class VideoPlayer {
   play(channel, customStreamUrl) {
     if (!channel || !channel.url) return;
     this._ensureAvRuntimeState();
+    this._clearLiveRewind();
 
     const now = Date.now();
     const prevPlayMs = this._lastPlayCallMs || 0;
@@ -1722,6 +1732,7 @@ class VideoPlayer {
 
   playProgrammeStartOver(channel, programme, customStartMs) {
     if (!channel) return;
+    this._clearLiveRewind();
     if (!programme) {
       this.startOver();
       return;
@@ -2174,9 +2185,92 @@ class VideoPlayer {
       if (this.currentProgramme) {
         return this.seekCatchup(-sec);
       }
-      const target = Math.max(0, (this.video.currentTime || 0) - sec);
-      this.video.currentTime = target;
-      return target;
+
+      let hasSeekable = false;
+      let seekableStart = 0;
+      let seekableEnd = 0;
+      if (this.video.seekable && this.video.seekable.length > 0) {
+        const s0 = this.video.seekable.start(0);
+        const e0 = this.video.seekable.end(this.video.seekable.length - 1);
+        if (isFinite(s0) && isFinite(e0) && e0 > s0) {
+          hasSeekable = true;
+          seekableStart = s0;
+          seekableEnd = e0;
+        }
+      }
+
+      const cur = isFinite(this.video.currentTime) ? this.video.currentTime : 0;
+      const desired = cur - sec;
+
+      // Case 1: Target is safely inside the live HLS sliding window
+      if (hasSeekable && desired >= seekableStart + 1.5) {
+        const minBound = seekableStart + 0.5;
+        const maxBound = Math.max(minBound, seekableEnd - 1);
+        const target = Math.max(minBound, Math.min(maxBound, desired));
+        this.video.currentTime = target;
+        return target;
+      }
+
+      // Case 2: Target is beyond the live HLS buffer — check catch-up / timeshift support
+      const ch = this.currentChannel;
+      const liveUrl = ch && ch.url ? String(ch.url).trim() : '';
+      let resolvedProg = null;
+      if (ch && this.callbacks && typeof this.callbacks.getCurrentProgramme === 'function') {
+        try {
+          resolvedProg = this.callbacks.getCurrentProgramme(ch) || null;
+        } catch (e) {}
+      }
+      const nowMs = Date.now();
+      const testStartMs = nowMs - sec * 1000;
+      const progForUrl = resolvedProg || {
+        id: 'live-timeshift',
+        title: ch ? ch.name : '',
+        startMs: testStartMs - 3600000,
+        stopMs: nowMs + 3600000
+      };
+      const testCatchupUrl = ch ? this.buildCatchupUrl(ch, progForUrl, testStartMs) : '';
+      const supportsCatchup = Boolean(ch && testCatchupUrl && testCatchupUrl !== liveUrl);
+
+      if (!supportsCatchup) {
+        const safeTarget = hasSeekable ? Math.min(seekableEnd, seekableStart + 0.5) : cur;
+        if (hasSeekable) {
+          this.video.currentTime = safeTarget;
+        }
+        if (this.callbacks && typeof this.callbacks.onLiveRewindUnsupported === 'function') {
+          this.callbacks.onLiveRewindUnsupported(ch);
+        }
+        return safeTarget;
+      }
+
+      // Coalesce rapid consecutive live-rewind taps within ~250ms into a single catch-up switch
+      this._liveRewindPendingSec = (this._liveRewindPendingSec || 0) + sec;
+      const totalSec = this._liveRewindPendingSec;
+      clearTimeout(this._liveRewindTimer);
+      this._liveRewindTimer = setTimeout(() => {
+        const pendingSec = this._liveRewindPendingSec || totalSec;
+        this._liveRewindTimer = null;
+        this._liveRewindPendingSec = 0;
+        if (!this.currentChannel || this.currentProgramme) return;
+        const execNowMs = Date.now();
+        const targetEpochMs = Math.max(0, execNowMs - pendingSec * 1000);
+        let execProg = null;
+        if (this.callbacks && typeof this.callbacks.getCurrentProgramme === 'function') {
+          try {
+            execProg = this.callbacks.getCurrentProgramme(this.currentChannel) || null;
+          } catch (e) {}
+        }
+        if (!execProg) {
+          execProg = {
+            id: 'live-timeshift',
+            title: this.currentChannel.name || '',
+            startMs: targetEpochMs - 3600000,
+            stopMs: execNowMs + 3600000
+          };
+        }
+        this.playProgrammeStartOver(this.currentChannel, execProg, targetEpochMs);
+      }, 250);
+
+      return Math.max(0, cur - totalSec);
     } catch (e) {
       return 0;
     }
@@ -2310,6 +2404,7 @@ class VideoPlayer {
       this._networkRetryTimer ||
       this._unmuteTimer ||
       this._catchupSeekDebounceTimer ||
+      this._liveRewindTimer ||
       this._zapCoalesceTimer
     );
     const rawAttrSrc = this.video && typeof this.video.getAttribute === 'function' ? this.video.getAttribute('src') : '';
