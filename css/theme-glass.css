@@ -8690,3 +8690,291 @@ html.mobile-phone-ui .ui-grid-5 > .perf-option-btn {
     display: flex;
   }
 }
+
+
+/* ==========================================================================
+   v6.2.0 Dedicated iPadOS / Touch Tablet PWA Layout (Glass, html.tablet-touch-ui)
+   Strictly scoped — ZERO impact on 1920x1080 TV or html.mobile-phone-ui
+   ========================================================================== */
+
+html.tablet-touch-ui #color-bar,
+html.tablet-touch-ui #virtual-keyboard,
+html.tablet-touch-ui .list-instruction-bar,
+html.tablet-touch-ui .channel-ok-pill,
+html.tablet-touch-ui .osd-arrows-indicator,
+html.tablet-touch-ui .osd-sub-line {
+  display: none !important;
+}
+
+html.tablet-touch-ui .app-shell {
+  height: 100dvh;
+  padding-top: env(safe-area-inset-top);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+html.tablet-touch-ui .top-header {
+  height: 60px;
+  min-height: 60px;
+  padding: 0 18px;
+}
+
+html.tablet-touch-ui .brand-title {
+  font-size: 18px;
+}
+
+html.tablet-touch-ui .header-view-label,
+html.tablet-touch-ui .header-version-pill {
+  display: none;
+}
+
+html.tablet-touch-ui .top-nav-btn {
+  padding: 7px 11px;
+  font-size: 13px;
+  margin-right: 6px;
+}
+
+html.tablet-touch-ui .header-clock {
+  font-size: 16px;
+}
+
+html.tablet-touch-ui .main-workspace {
+  display: flex;
+  flex-direction: row;
+  height: calc(100dvh - 60px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+  overflow: hidden;
+}
+
+html.tablet-touch-ui .channel-list-panel {
+  width: 38% !important;
+  max-width: 38% !important;
+  height: 100%;
+  margin-left: 14px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-radius: 18px;
+}
+
+html.tablet-touch-ui .channel-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 10px;
+  -webkit-overflow-scrolling: touch;
+}
+
+html.tablet-touch-ui .channel-item {
+  min-height: 68px;
+  height: auto;
+  padding: 9px 12px;
+  margin-bottom: 6px;
+  border-radius: 14px;
+}
+
+html.tablet-touch-ui .preview-stage {
+  width: 62% !important;
+  max-width: 62% !important;
+  flex: 1 1 0%;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  margin: 0;
+}
+
+html.tablet-touch-ui .preview-frame-wrapper {
+  flex: 0 0 auto;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  margin: 0;
+}
+
+html.tablet-touch-ui .preview-frame {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  max-height: 46dvh;
+  border-radius: 18px;
+}
+
+html.tablet-touch-ui .channel-details-card {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 16px;
+  margin-top: 10px;
+  border-radius: 18px;
+  -webkit-overflow-scrolling: touch;
+}
+
+html.tablet-touch-ui .program-strip-section {
+  display: block;
+  margin-top: 8px;
+}
+
+@media (max-width: 899px) {
+  html.tablet-touch-ui #btn-open-guide,
+  html.tablet-touch-ui #btn-open-vod,
+  html.tablet-touch-ui #btn-search-trigger,
+  html.tablet-touch-ui #btn-voice-command,
+  html.tablet-touch-ui #btn-open-settings,
+  html.tablet-touch-ui #btn-toggle-favorite {
+    display: none !important;
+  }
+
+  html.tablet-touch-ui .app-shell {
+    padding-bottom: calc(64px + env(safe-area-inset-bottom));
+  }
+
+  html.tablet-touch-ui .main-workspace {
+    flex-direction: column-reverse !important;
+    height: calc(100dvh - 60px - 64px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    padding: 0;
+  }
+
+  html.tablet-touch-ui .preview-stage {
+    width: 100% !important;
+    max-width: 100% !important;
+    flex: 0 0 auto !important;
+    height: auto !important;
+  }
+
+  html.tablet-touch-ui .preview-frame {
+    width: 100% !important;
+    height: auto !important;
+    aspect-ratio: 16 / 9;
+    max-height: 36dvh;
+    border-radius: 0;
+  }
+
+  html.tablet-touch-ui .channel-details-card {
+    flex: 0 0 auto;
+    padding: 10px 14px;
+    margin-top: 0;
+    border-radius: 0;
+  }
+
+  html.tablet-touch-ui .program-strip-section {
+    display: none;
+  }
+
+  html.tablet-touch-ui .channel-list-panel {
+    width: 100% !important;
+    max-width: 100% !important;
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    margin-left: 0 !important;
+    border-radius: 0;
+  }
+
+  html.tablet-touch-ui .mobile-bottom-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: calc(64px + env(safe-area-inset-bottom));
+    padding-bottom: env(safe-area-inset-bottom);
+    background: rgba(10, 15, 28, 0.94);
+    border-top: 1px solid rgba(255, 255, 255, 0.14);
+    z-index: 95;
+  }
+
+  html.tablet-touch-ui .mob-nav-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    flex: 1;
+    height: 100%;
+    background: transparent;
+    border: none;
+    color: var(--text-secondary);
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  html.tablet-touch-ui .mob-nav-btn.active {
+    color: var(--primary-bright);
+  }
+}
+
+html.tablet-touch-ui .fullscreen-osd {
+  padding: 14px 20px calc(16px + env(safe-area-inset-bottom));
+}
+
+html.tablet-touch-ui .osd-card {
+  padding: 14px 18px;
+  border-radius: 22px;
+}
+
+html.tablet-touch-ui .mobile-osd-touch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  margin-top: 10px;
+  padding-top: 10px;
+}
+
+html.tablet-touch-ui .mob-osd-btn {
+  background: rgba(255, 255, 255, 0.10);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 8px 13px;
+  margin: 4px 5px;
+  border-radius: 999px;
+  min-height: 40px;
+  cursor: pointer;
+}
+
+html.tablet-touch-ui .mob-osd-btn-primary {
+  background: var(--accent-btn-grad);
+  color: var(--accent-btn-text);
+}
+
+html.tablet-touch-ui .mob-osd-btn-accent {
+  background: rgba(255, 159, 10, 0.24);
+  border-color: #FF9F0A;
+  color: #ffe2ad;
+}
+
+html.tablet-touch-ui .mob-osd-btn-exit {
+  background: rgba(255, 55, 95, 0.24);
+  border-color: rgba(255, 55, 95, 0.55);
+}
+
+html.tablet-touch-ui .modal-card,
+html.tablet-touch-ui .modal-settings-card,
+html.tablet-touch-ui .modal-guide-card,
+html.tablet-touch-ui .modal-search-card,
+html.tablet-touch-ui .program-episodes-card {
+  width: 94vw !important;
+  max-width: 1080px !important;
+  max-height: 90dvh !important;
+  border-radius: 22px !important;
+  padding: 18px 20px calc(18px + env(safe-area-inset-bottom)) !important;
+}
+
+html.tablet-touch-ui .settings-tabs-bar,
+html.tablet-touch-ui .guide-days-bar {
+  overflow-x: auto;
+  flex-wrap: nowrap;
+  -webkit-overflow-scrolling: touch;
+}
+
+html.tablet-touch-ui .settings-tab-btn,
+html.tablet-touch-ui .guide-day-tab {
+  white-space: nowrap;
+  flex-shrink: 0;
+}

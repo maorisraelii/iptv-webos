@@ -4623,7 +4623,7 @@ class IPTVApp {
 
   scheduleAutoFullscreen() {
     this.cancelAutoFullscreen();
-    if (this.isMobilePhoneMode()) return;
+    if (this.isTouchDeviceUi()) return;
     if (this.mode !== 'BROWSE' || this.focusArea !== 'channels') return;
     if (this.isModalOpen() || this.isSafeMode()) return;
     if (!Array.isArray(this.visibleChannels) || this.visibleChannels.length === 0) return;
@@ -10695,6 +10695,26 @@ class IPTVApp {
      DOM Event Bindings
      -------------------------------------------------------------------------- */
 
+  isTabletTouchMode() {
+    if (typeof window === 'undefined') return false;
+    if (this.isWebOSPlatform()) return false;
+    const isPhoneHost = Boolean(
+      window.AndroidTvHost &&
+      typeof window.AndroidTvHost.isPhoneDevice === 'function' &&
+      window.AndroidTvHost.isPhoneDevice()
+    );
+    if (this.isAndroidTvWebView() && !isPhoneHost) return false;
+    const ua = (navigator && navigator.userAgent) ? navigator.userAgent : '';
+    if (/iPhone|iPod|Android.*Mobile/i.test(ua)) return false;
+    const isIpad = /iPad/i.test(ua) || Boolean(navigator && navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const w = window.innerWidth || 0;
+    return Boolean(isIpad || (w >= 700 && navigator && navigator.maxTouchPoints > 1));
+  }
+
+  isTouchDeviceUi() {
+    return this.isMobilePhoneMode() || this.isTabletTouchMode();
+  }
+
   isMobilePhoneMode() {
     if (typeof window === 'undefined') return false;
     if (
@@ -10705,15 +10725,10 @@ class IPTVApp {
       return true;
     }
     if (this.isWebOSPlatform()) return false;
-    const isPhoneHost = Boolean(
-      window.AndroidTvHost &&
-      typeof window.AndroidTvHost.isPhoneDevice === 'function' &&
-      window.AndroidTvHost.isPhoneDevice()
-    );
-    if (this.isAndroidTvWebView() && !isPhoneHost) return false;
+    if (this.isAndroidTvWebView()) return false;
+    if (this.isTabletTouchMode()) return false;
     const ua = (navigator && navigator.userAgent) ? navigator.userAgent : '';
-    const isIpad = /iPad/i.test(ua) || Boolean(navigator && navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    if (/iPhone|iPod|Android.*Mobile|Mobile/i.test(ua) || isIpad) return true;
+    if (/iPhone|iPod|Android.*Mobile|Mobile/i.test(ua)) return true;
     const isNarrow = window.innerWidth > 0 && window.innerWidth <= 900;
     const hasTouch = 'ontouchstart' in window || (navigator && navigator.maxTouchPoints > 0);
     return Boolean(isNarrow && hasTouch);
@@ -10721,14 +10736,17 @@ class IPTVApp {
 
   _syncMobilePhoneUiClass() {
     if (typeof document === 'undefined' || !document.documentElement) return;
-    const isPhone = this.isMobilePhoneMode();
+    const isTablet = this.isTabletTouchMode();
+    const isPhone = !isTablet && this.isMobilePhoneMode();
+    document.documentElement.classList.toggle('tablet-touch-ui', isTablet);
     document.documentElement.classList.toggle('mobile-phone-ui', isPhone);
+    window.__IPTV_IS_TABLET_TOUCH = isTablet;
     window.__IPTV_IS_MOBILE_PHONE = isPhone;
-    if (isPhone) {
+    if (isTablet || isPhone) {
       document.documentElement.style.zoom = '';
     }
     const vpMeta = document.getElementById('app-viewport-meta');
-    if (vpMeta && isPhone) {
+    if (vpMeta && (isTablet || isPhone)) {
       const targetContent = 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover';
       if (vpMeta.getAttribute('content') !== targetContent) {
         vpMeta.setAttribute('content', targetContent);
@@ -10807,7 +10825,7 @@ class IPTVApp {
       let singleTapTimer = null;
 
       videoSurface.addEventListener('click', (e) => {
-        if (!this.isMobilePhoneMode()) return;
+        if (!this.isTouchDeviceUi()) return;
         if (e.target && e.target.closest && e.target.closest('button')) return;
 
         if (this.mode === 'BROWSE') {

@@ -43,16 +43,30 @@
           window.AndroidTvHost.isPhoneDevice()
         );
         var isIpad = /iPad/i.test(ua) || Boolean(navigator && navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-        var isMobilePhoneUa = /iPhone|iPod|Android.*Mobile|Mobile/i.test(ua) || isIpad;
+        var isMobilePhoneUa = /iPhone|iPod|Android.*Mobile/i.test(ua);
+        var initW = window.innerWidth || 0;
+        var hasTouch = 'ontouchstart' in window || (navigator && navigator.maxTouchPoints > 0);
+        var isTabletTouch =
+          !isWebOS &&
+          !isAndroidTv &&
+          !isMobilePhoneUa &&
+          (isIpad || (initW >= 700 && navigator && navigator.maxTouchPoints > 1));
         var isNarrowTouch =
           !isWebOS &&
           (!isAndroidTv || isPhoneHost) &&
+          !isTabletTouch &&
           typeof window.matchMedia === 'function' &&
           window.matchMedia('(max-width: 900px)').matches &&
-          ('ontouchstart' in window || (navigator && navigator.maxTouchPoints > 0));
-        if (isPhoneHost || (!isWebOS && !isAndroidTv && (isMobilePhoneUa || isNarrowTouch))) {
+          hasTouch;
+        var isPhoneTouch = Boolean(isPhoneHost || (!isWebOS && !isAndroidTv && !isTabletTouch && (isMobilePhoneUa || isNarrowTouch)));
+        if (isTabletTouch) {
+          doc.classList.add('tablet-touch-ui');
+          window.__IPTV_IS_TABLET_TOUCH = true;
+        } else if (isPhoneTouch) {
           doc.classList.add('mobile-phone-ui');
           window.__IPTV_IS_MOBILE_PHONE = true;
+        }
+        if (isTabletTouch || isPhoneTouch) {
           var vpMeta = document.getElementById('app-viewport-meta');
           if (vpMeta) {
             vpMeta.setAttribute(
