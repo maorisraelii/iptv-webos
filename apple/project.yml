@@ -42,6 +42,23 @@ targets:
           NSAllowsArbitraryLoads: true
         UIBackgroundModes:
           - audio
+    scheme:
+      testTargets:
+        - IPTVLiveTVTests
+
+  IPTVLiveTVTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: IPTVLiveTV-iOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.iptv.livetv.ios.tests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
 
   IPTVLiveTV-tvOS:
     type: application
