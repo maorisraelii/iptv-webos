@@ -22,7 +22,7 @@ COPY . .
 # Rebuild unified OTA manifest & package clean LG webOS IPK
 RUN node scripts/build-ota-manifest.js && \
     mkdir -p dist && \
-    cp index.html manager.html remote.html ota-manifest.json epg-il.xml appinfo.json app-config.json icon.png largeIcon.png dist/ && \
+    cp index.html manager.html remote.html manifest.json ota-manifest.json epg-il.xml appinfo.json app-config.json icon.png largeIcon.png dist/ && \
     cp -r css js dist/ && \
     npx ares-package -n dist && \
     IPK_FILE="$(ls -1 com.iptv.livetv_*_all.ipk | head -n 1)" && \

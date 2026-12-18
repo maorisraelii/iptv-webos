@@ -62,6 +62,7 @@ tasks.register<Copy>("syncWebAssets") {
     from(
         File(webRootDir, "index.html"),
         File(webRootDir, "manager.html"),
+        File(webRootDir, "manifest.json"),
         File(webRootDir, "app-config.json"),
         File(webRootDir, "appinfo.json"),
         File(webRootDir, "ota-manifest.json"),
