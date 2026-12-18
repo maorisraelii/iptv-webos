@@ -13,7 +13,7 @@ node .\scripts\build-ota-manifest.js
 if (Test-Path "dist") { Remove-Item -Recurse -Force "dist" }
 New-Item -ItemType Directory -Path "dist" | Out-Null
 
-Copy-Item "index.html", "manager.html", "remote.html", "ota-manifest.json", "epg-il.xml", "appinfo.json", "app-config.json", "icon.png", "largeIcon.png" -Destination "dist"
+Copy-Item "index.html", "manager.html", "remote.html", "manifest.json", "ota-manifest.json", "epg-il.xml", "appinfo.json", "app-config.json", "icon.png", "largeIcon.png" -Destination "dist"
 Copy-Item -Recurse "css", "js" -Destination "dist"
 
 # Sync unified OTA Manifest (including legacy beta filename for smooth auto-migration), Live EPG & Remote Portal to Public Cloud Gist
