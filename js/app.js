@@ -5506,6 +5506,13 @@ class IPTVApp {
       onError: (msg) => {
         this.showToast(msg, true);
       },
+      getCurrentProgramme: (ch) => {
+        const nn = this.epg ? this.epg.getNowNext(ch) : null;
+        return nn && nn.current ? nn.current : null;
+      },
+      onLiveRewindUnsupported: () => {
+        this.showToast('הערוץ אינו תומך בהרצה אחורה מעבר לבאפר החי');
+      },
       getNextProgramme: (channel, currentProg, afterMs) =>
         this.epg && typeof this.epg.getNextProgrammeForChannel === 'function'
           ? this.epg.getNextProgrammeForChannel(channel, afterMs)
@@ -10705,7 +10712,8 @@ class IPTVApp {
     );
     if (this.isAndroidTvWebView() && !isPhoneHost) return false;
     const ua = (navigator && navigator.userAgent) ? navigator.userAgent : '';
-    if (/iPhone|iPod|Android.*Mobile|Mobile/i.test(ua)) return true;
+    const isIpad = /iPad/i.test(ua) || Boolean(navigator && navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (/iPhone|iPod|Android.*Mobile|Mobile/i.test(ua) || isIpad) return true;
     const isNarrow = window.innerWidth > 0 && window.innerWidth <= 900;
     const hasTouch = 'ontouchstart' in window || (navigator && navigator.maxTouchPoints > 0);
     return Boolean(isNarrow && hasTouch);

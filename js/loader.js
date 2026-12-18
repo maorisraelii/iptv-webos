@@ -74,9 +74,13 @@ if (typeof window !== 'undefined' && !window.__ZENPLAY_BOOT_TS) {
     try {
       var docEl = document.documentElement;
       if (!docEl) return;
+      var ua = (navigator && navigator.userAgent) ? navigator.userAgent : '';
+      var isIpad = /iPad/i.test(ua) || Boolean(navigator && navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      var isMobileTouch = /iPhone|iPod|Android.*Mobile|Mobile/i.test(ua) || isIpad;
       if (
         (docEl.classList && docEl.classList.contains('mobile-phone-ui')) ||
-        window.__IPTV_IS_MOBILE_PHONE
+        window.__IPTV_IS_MOBILE_PHONE ||
+        (!window.__IPTV_IS_TV && isMobileTouch)
       ) {
         if (lastAppliedZoom !== '' || docEl.style.zoom) {
           lastAppliedZoom = '';

@@ -42,7 +42,8 @@
           typeof window.AndroidTvHost.isPhoneDevice === 'function' &&
           window.AndroidTvHost.isPhoneDevice()
         );
-        var isMobilePhoneUa = /iPhone|iPod|Android.*Mobile|Mobile/i.test(ua);
+        var isIpad = /iPad/i.test(ua) || Boolean(navigator && navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        var isMobilePhoneUa = /iPhone|iPod|Android.*Mobile|Mobile/i.test(ua) || isIpad;
         var isNarrowTouch =
           !isWebOS &&
           (!isAndroidTv || isPhoneHost) &&
