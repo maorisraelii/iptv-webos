@@ -1410,6 +1410,46 @@ async function verifyAvAudioPictureAndPerfSuite(browser, webRoot, sampleM3u25, c
     assert.strictEqual(seekZapReg.catchupSeekCalls, 3, 'ArrowRight in Catch-Up with OSD visible must seek');
     assert.strictEqual(seekZapReg.liveFreshShouldZap, true, 'Fresh Live OSD must allow Left/Right program zapping');
 
+    // 2c. Regression: Live TV rewind beyond sliding HLS buffer coalesces into playProgrammeStartOver (or clamps + notifies if unsupported)
+    const liveRewindReg = await page.evaluate(async () => {
+      const player = window.app.player;
+      const origCh = player.currentChannel;
+      const origProg = player.currentProgramme;
+      const origStartOver = player.playProgrammeStartOver.bind(player);
+      const origBuildCatchup = player.buildCatchupUrl.bind(player);
+      const origUnsupported = player.callbacks && player.callbacks.onLiveRewindUnsupported;
+
+      let startOverCalls = [];
+      let unsupportedCount = 0;
+      player.currentProgramme = null;
+      player.currentChannel = { id: 'ch-rew', name: 'Test Rewind', url: 'https://example.com/live.m3u8', catchupSource: 'https://example.com/catchup.m3u8?utc={utc}&lutc={lutc}' };
+      player.buildCatchupUrl = (ch, prog, targetMs) => (ch.catchupSource ? ch.catchupSource + '&t=' + Math.floor(targetMs / 1000) : '');
+      player.playProgrammeStartOver = (ch, prog, targetMs) => {
+        startOverCalls.push({ id: ch.id, targetMs });
+      };
+      if (player.callbacks) {
+        player.callbacks.onLiveRewindUnsupported = () => { unsupportedCount += 1; };
+      }
+
+      player.rewind(30);
+      player.rewind(30); // Coalesces to 60s
+      await new Promise((r) => setTimeout(r, 320));
+
+      // Now test unsupported channel (no catchup URL)
+      player.currentChannel = { id: 'ch-nocatch', name: 'No Catchup', url: 'https://example.com/live.m3u8' };
+      player.rewind(30);
+      await new Promise((r) => setTimeout(r, 320));
+
+      player.currentChannel = origCh;
+      player.currentProgramme = origProg;
+      player.playProgrammeStartOver = origStartOver;
+      player.buildCatchupUrl = origBuildCatchup;
+      if (player.callbacks) player.callbacks.onLiveRewindUnsupported = origUnsupported;
+      return { startOverCalls, unsupportedCount };
+    });
+    assert.strictEqual(liveRewindReg.startOverCalls.length, 1, 'Rapid live rewind taps must coalesce into 1 Timeshift Start-Over call');
+    assert.strictEqual(liveRewindReg.unsupportedCount, 1, 'Live rewind on non-catchup channel must notify onLiveRewindUnsupported');
+
     // 3. Picture presets, manual calibration (custom), aspect ratio, crisp, quality caps, latency, memory & Stream Stats
     const picQualRes = await page.evaluate(() => {
       const vid = document.getElementById('tv-video');

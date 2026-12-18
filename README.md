@@ -2,7 +2,7 @@
   <img src="https://files.catbox.moe/f4jrx8.png" alt="IPTV Live TV App Icon" width="128" height="128" />
 </div>
 
-<h1 align="center">📺 Live TV — LG webOS, Android TV, Android Phones, iPhone &amp; Apple TV (v6.1.0)</h1>
+<h1 align="center">📺 Live TV — LG webOS, Android TV, Android Phones, iPhone, iPad &amp; Apple TV (v6.2.0)</h1>
 
 <p align="center">
   <strong>Smart, ultra-fast, native-feeling Live TV &amp; 7-Day Catch-Up IPTV player built for LG webOS Smart TVs (webOS 4.0 – 24+), Android TV / Google TV, Android Phones, iPhone / iPad (PWA &amp; Native SwiftUI iOS), Apple TV (Native tvOS), and Web Browsers — featuring Classic &amp; Apple Liquid Glass themes, OSD Program Zapping, Auto-Healing EPG, Seamless Start-Over, Picture Calibration, and Automatic Background OTA Updates.</strong>
@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-6.1.0%20Unified-0284c7?style=for-the-badge" alt="Version 6.1.0" />
+  <img src="https://img.shields.io/badge/Version-6.2.0%20Unified-0284c7?style=for-the-badge" alt="Version 6.2.0" />
   <img src="https://img.shields.io/badge/LG%20webOS-TV%20IPK-a50034?style=for-the-badge&logo=lg" alt="LG webOS" />
   <img src="https://img.shields.io/badge/Android-TV%20%26%20Phones-16a34a?style=for-the-badge&logo=android" alt="Android TV & Phones" />
   <img src="https://img.shields.io/badge/Apple-iPhone%20%26%20Apple%20TV-000000?style=for-the-badge&logo=apple" alt="iPhone & Apple TV" />
@@ -25,13 +25,13 @@
   <img src="https://img.shields.io/badge/Themes-Classic%20%2B%20Liquid%20Glass-a855f7?style=for-the-badge" alt="Classic + Liquid Glass" />
 </p>
 
-> ✨ **Unified Multi-Platform Release (`v6.1.0`):** One cohesive ecosystem across **LG webOS**, **Android TV**, **Android Phones**, **iPhone / iPad (Safari PWA + Native iOS)**, **Apple TV (Native tvOS)**, and **Desktop Web**. Downloader Code for Android: **`2606856`**.
+> ✨ **Unified Multi-Platform Release (`v6.2.0`):** Automatic device-type detection across **LG webOS**, **Android TV**, **Android Phones**, **iPad / Tablets (Split-View PWA)**, **iPhone (Safari PWA + Native iOS)**, **Apple TV (Native tvOS)**, and **Desktop Web**. Downloader Code for Android: **`2606856`**.
 
 > ⚖️ **Legal Notice / הבהרה משפטית:** This application is neutral IPTV/M3U media player software only — it does **not** host, provide, sell, distribute, or curate any streams or copyrighted media. Users must supply their own playlists/EPG URLs and bear 100% sole legal responsibility. ([English Disclaimer](#-legal-disclaimer--terms-of-use) • [הצהרה משפטית בעברית](#-הצהרה-משפטית-ותנאי-שימוש))
 
 ---
 
-## 📸 Screenshots (v6.1.0)
+## 📸 Screenshots (v6.2.0)
 
 <p align="center">
   <img src="screenshots/v6-main-classic.png" alt="Live TV Classic Broadcast Theme" width="90%" />
@@ -58,6 +58,12 @@
 </p>
 
 <p align="center">
+  <img src="screenshots/v6-ipad-landscape.png" alt="iPadOS Split-View Touch PWA UI" width="80%" />
+  <br />
+  <em><strong>iPadOS &amp; Tablet Split-View PWA (Home Screen):</strong> Auto-detected touch split layout with clean channel list, 16:9 live preview, 5-show catch-up strip, safe-area support, and zero TV remote clutter.</em>
+</p>
+
+<p align="center">
   <img src="screenshots/v6-mobile-portrait.png" alt="Android Phone and iPhone Portrait Touch UI" width="38%" />
   <br />
   <em><strong>Android Phone &amp; iPhone Portrait Touch UI:</strong> Sticky 16:9 live player, responsive touch channel list, bottom navigation bar, and auto-landscape fullscreen OSD with touch &amp; double-tap seek controls.</em>
@@ -68,9 +74,16 @@
 <a id="-english-documentation"></a>
 ## 🇬🇧 English Documentation
 
-### 🚀 What's New in v6.1.0 (incl. v6.0.0)
+### 🚀 What's New in v6.2.0 (incl. v6.0.0 – v6.1.1)
 
-1. **Android Phone &amp; Tablet Support (`android-tv/` + Responsive Touch UI)**:
+1. **Live TV Timeshift Rewind (`js/player.js`, `js/app.js`)**:
+   - Rewinding Live TV beyond the short live HLS sliding buffer now automatically transitions into **Live Timeshift (Catch-Up)** at the exact target timestamp, coalescing rapid consecutive taps (`250ms`) into one seamless switch — and safely clamping + notifying when a channel lacks catch-up support.
+2. **Automatic Device-Type Detection &amp; Dedicated iPadOS Split-View PWA (`html.tablet-touch-ui`)**:
+   - Automatically detects **TV / Desktop**, **iPadOS / Touch Tablets**, and **Phones** (`isTabletTouchMode()` / `isMobilePhoneMode()`).
+   - **iPad Home Screen PWA** now renders a clean, native-feeling **2-column Split View** in Landscape (`38%` touch channel list + `62%` live preview) and a spacious Portrait layout, with full `env(safe-area-inset-*)` support, touch fullscreen OSD, and zero TV remote clutter (`#color-bar`, virtual keyboard, and TV zoom disabled).
+3. **Apple Swift Unit Tests &amp; macOS iPad/tvOS Simulator CI (`apple/Tests/`, `.github/workflows/build_apple.yml`)**:
+   - Added `SharedEngineTests.swift` (`XCTestCase` for M3U, EPG, and Catch-Up) and an automated `verify-apple-simulators` job on `macos-15` that runs `xcodebuild test`, boots an iPad Simulator, installs &amp; launches the native app, and verifies zero crashes.
+4. **Android Phone, iPhone, Apple TV &amp; v6.0.0 Core Upgrades**:
    - The unified Android APK (`IPTV-Live-AndroidTV.apk`) now auto-detects TV vs Phone/Tablet (`MainActivity.kt`): Android TV stays locked to landscape, while Android Phones browse in **Portrait** with soft-keyboard support (`adjustResize`) and auto-switch to **Landscape** in fullscreen.
    - Sticky 16:9 preview, scrollable full-width touch channel list, bottom tab bar (`Channels`, `7-Day VOD`, `Search`, `Settings`), touch fullscreen OSD (`-15s/+15s`, Start-Over, Program Zap, Play/Pause), and double-tap seek.
 2. **iPhone / iPad Support (Safari PWA + Native SwiftUI `IPTV-Live-iOS.ipa`)**:
@@ -129,9 +142,16 @@
 <a id="-תיעוד-והתקנה-בעברית"></a>
 ## 🇮🇱 תיעוד והתקנה בעברית
 
-### 🚀 מה חדש בגרסה v6.1.0 (כולל v6.0.0)?
+### 🚀 מה חדש בגרסה v6.2.0 (כולל v6.0.0 – v6.1.1)?
 
-1. **תמיכה מלאה בטלפוני אנדרואיד וטאבלטים (`android-tv/` + ממשק מגע רספונסיבי)**:
+1. **הרצה אחורה בשידור חי (Live Timeshift Rewind — `js/player.js`, `js/app.js`)**:
+   - הרצה אחורה בשידור חי מעבר לחלון ה-HLS הקצר עוברת כעת אוטומטית ל-**Live Timeshift (Catch-Up)** לנקודת הזמן המבוקשת, עם איחוד לחיצות מהירות (`250ms`) והודעה ברורה אם הערוץ אינו תומך ב-Catch-Up.
+2. **זיהוי מכשיר אוטומטי וממשק iPadOS Split-View ייעודי ל-'הוסף למסך הבית' (`html.tablet-touch-ui`)**:
+   - האתר מזהה אוטומטית **טלוויזיה / מחשב**, **אייפד / טאבלט** ו**טלפון** ומתאים את הממשק בזמן אמת.
+   - באייפד ("הוסף למסך הבית") מוצג ממשק נקי ומותאם למגע (Split-View של 38% רשימת ערוצים + 62% נגן ב-Landscape ופריסה מרווחת ב-Portrait), עם תמיכת `Safe-Area`, OSD מגע מלא וללא שאריות של שלט הטלוויזיה.
+3. **בדיקות Swift ואימות אמולטור iPad ו-tvOS אוטומטי (`apple/Tests/`, `build_apple.yml`)**:
+   - נוספו בדיקות יחידה ב-Swift (`SharedEngineTests.swift`) ו-job ב-GitHub Actions (`macos-15`) שמריץ טסטים, מפעיל iPad Simulator, מתקין ומשגר את האפליקציה הנייטיבית ומוודא יציבות.
+4. **תמיכה מלאה בטלפוני אנדרואיד, אייפון, Apple TV ושדרוגי v6.0.0**:
    - קובץ ה-APK המאוחד (`IPTV-Live-AndroidTV.apk`) מזהה אוטומטית אם מדובר בטלוויזיה או בטלפון: בטלוויזיה המסך נשאר Landscape, ובטלפון הגלישה היא ב-**Portrait** עם מקלדת טלפון תקינה (`adjustResize`) ומעבר אוטומטי ל-**Landscape** במסך מלא.
    - נגן 16:9 צמוד למעלה, רשימת ערוצים מלאה בגלילת מגע, סרגל ניווט תחתון (`ערוצים`, `VOD 7 ימים`, `חיפוש`, `הגדרות`), OSD מגע במסך מלא (`-15s/+15s`, Start-Over, זפזופ תוכניות, השהיה/נגינה) והקשה כפולה בצדדים להרצה.
 2. **תמיכה באייפון / אייפד (Safari PWA + אפליקציית SwiftUI נייטיב `IPTV-Live-iOS.ipa`)**:
