@@ -107,8 +107,14 @@
 - **Direct APK / USB / ADB:** Download [`IPTV-Live-AndroidTV.apk`](https://github.com/maorisraelii/iptv-webos/releases/latest/download/IPTV-Live-AndroidTV.apk) directly on your Android phone or TV, or run `adb install -r IPTV-Live-AndroidTV.apk`.
 
 #### 🍏 iPhone / iPad &amp; Apple TV
-- **iPhone / iPad (Instant PWA — No Sideloading Needed):** Open [`https://maorisraelii.github.io/iptv-webos/`](https://maorisraelii.github.io/iptv-webos/) in **Safari** → tap **Share** → **Add to Home Screen**.
-- **Native iPhone (`IPTV-Live-iOS.ipa`) &amp; Apple TV (`IPTV-Live-tvOS.ipa`):** Download the `.ipa` artifacts from [GitHub Releases](https://github.com/maorisraelii/iptv-webos/releases/latest) (built automatically by `.github/workflows/build_apple.yml`) and sideload via **AltStore / SideStore / Sideloadly / Xcode**, or open `apple/` with XcodeGen (`xcodegen generate`).
+- **iPhone / iPad — Instant Safari PWA (No Signing / No Expiration / No PC):** Open [`https://maorisraelii.github.io/iptv-webos/`](https://maorisraelii.github.io/iptv-webos/) in **Safari** → tap **Share** → **Add to Home Screen**.
+- **iPhone / iPad — Native App via SideStore / AltStore (Free Apple ID, No iTunes Needed):**
+  1. Add our official source URL in **SideStore** (or **AltStore**):
+     ```text
+     https://maorisraelii.github.io/iptv-webos/altstore-source.json
+     ```
+  2. Install &amp; refresh **IPTV Live TV** with 1 tap using your free Apple ID (SideStore refreshes directly on-device over Wi-Fi without a PC/iTunes).
+- **Apple TV (`IPTV-Live-tvOS.ipa`) &amp; Manual Sideload:** Download the unsigned `.ipa` from [GitHub Releases](https://github.com/maorisraelii/iptv-webos/releases/latest) and sign/install using **Sideloadly** (Windows/Mac, free Apple ID — 7-day refresh) or **Xcode**, or build locally from `apple/` via `xcodegen generate`. *(Apple requires per-device signing on iOS/tvOS unless distributed via a paid \$99/yr Developer account / TestFlight.)*
 
 ---
 
@@ -153,8 +159,14 @@
 - **ישירות בטלפון / USB / ADB:** הורד והתקן את [`IPTV-Live-AndroidTV.apk`](https://github.com/maorisraelii/iptv-webos/releases/latest/download/IPTV-Live-AndroidTV.apk).
 
 #### 🍏 אייפון / אייפד ו-Apple TV
-- **אייפון / אייפד (ללא התקנות מסובכות — PWA):** פתח ב-**Safari** את [`https://maorisraelii.github.io/iptv-webos/`](https://maorisraelii.github.io/iptv-webos/) ← כפתור **שתף** ← **הוסף למסך הבית**.
-- **אפליקציית iOS (`IPTV-Live-iOS.ipa`) ו-Apple TV (`IPTV-Live-tvOS.ipa`):** הורד מ-[GitHub Releases](https://github.com/maorisraelii/iptv-webos/releases/latest) והתקן עם **AltStore / SideStore / Sideloadly / Xcode** (או בנה מקומית מתוך תיקיית `apple/` באמצעות `xcodegen generate`).
+- **אייפון / אייפד — אפליקציית Safari PWA (הכי קל, בלי חתימות, בלי תפוגה ובלי מחשב):** פתח ב-**Safari** את [`https://maorisraelii.github.io/iptv-webos/`](https://maorisraelii.github.io/iptv-webos/) ← כפתור **שתף** ← **הוסף למסך הבית**.
+- **אייפון / אייפד — אפליקציית iOS נייטיב דרך SideStore / AltStore (עם Apple ID חינמי, בלי iTunes):**
+  1. הוסף באפליקציית **SideStore** (או **AltStore**) את כתובת המקור הרשמית:
+     ```text
+     https://maorisraelii.github.io/iptv-webos/altstore-source.json
+     ```
+  2. התקן ועדכן את **IPTV Live TV** בלחיצה אחת עם חשבון Apple ID חינמי (ב-SideStore גם החידוש מתבצע ישירות מהאייפון בלי מחשב).
+- **Apple TV (`IPTV-Live-tvOS.ipa`) והתקנה ידנית:** הורד את ה-`.ipa` מ-[GitHub Releases](https://github.com/maorisraelii/iptv-webos/releases/latest) וחתום/התקן עם **Sideloadly** (ב-Windows/Mac עם Apple ID חינמי — דורש חידוש כל 7 ימים) או **Xcode**. *(אפל מחייבת חתימה על קובצי iOS/tvOS, ולכן בלי חשבון מפתח בתשלום \$99/שנה / TestFlight יש לחתום עם הכלי וה-Apple ID החינמי שלך.)*
 
 ---
 
