@@ -3131,7 +3131,14 @@ async function verifyGlobalVodDiscoverySuite(browser, webRoot, sampleM3u25, cach
         '<programme start="' + fmt(now - 2 * 86400000 - 3600000) + '" stop="' + fmt(now - 2 * 86400000) + '" channel="keshet12"><title>ארץ נהדרת פרק מיוחד</title><desc>סאטירה ובידור</desc></programme>' +
         '<programme start="' + fmt(now - 4 * 86400000 - 3600000) + '" stop="' + fmt(now - 4 * 86400000) + '" channel="reshet13"><title>הצינור ארכיון</title><desc>תוכנית לילה</desc></programme>' +
         '</tv>';
+      window.app.epg._loadSeq = (window.app.epg._loadSeq || 0) + 1;
+      if (window.app.epg._activeFetchController) {
+        try { window.app.epg._activeFetchController.abort(); } catch (e) {}
+      }
+      window.app.epg.isLoading = false;
+      window.app.epg.loadEPG = () => Promise.resolve(true);
       window.app.epg.parseXMLTV(xml);
+      window.app.epg.lastUpdatedMs = Date.now();
       window.app.epg.rebuildAliasesFromLoadedChannels();
       window.app.refreshVisibleEPGLabels();
 
@@ -3410,7 +3417,14 @@ async function verifyVoiceCommandSuite(browser, webRoot, sampleM3u25, cached25, 
         '<programme start="' + fmt(now - 3600000 * 5) + '" stop="' + fmt(now - 3600000 * 4) + '" channel="keshet12"><title>סדרת מופת מיוחדת</title></programme>' +
         '<programme start="' + fmt(now - 3600000 * 7) + '" stop="' + fmt(now - 3600000 * 6) + '" channel="kan11"><title>סדרת מופת ראשונה</title></programme>' +
         '</tv>';
+      window.app.epg._loadSeq = (window.app.epg._loadSeq || 0) + 1;
+      if (window.app.epg._activeFetchController) {
+        try { window.app.epg._activeFetchController.abort(); } catch (e) {}
+      }
+      window.app.epg.isLoading = false;
+      window.app.epg.loadEPG = () => Promise.resolve(true);
       window.app.epg.parseXMLTV(xml);
+      window.app.epg.lastUpdatedMs = Date.now();
       window.app.epg.rebuildAliasesFromLoadedChannels();
 
       let latestRec = null;
@@ -3650,7 +3664,14 @@ async function verifyInstantProgramEpisodesSuite(browser, webRoot, sampleM3u25, 
     await page.evaluate((xml) => {
       if (window.app.epg.programmesByChannel) window.app.epg.programmesByChannel.clear();
       if (typeof window.app.epg.clearCaches === 'function') window.app.epg.clearCaches();
+      window.app.epg._loadSeq = (window.app.epg._loadSeq || 0) + 1;
+      if (window.app.epg._activeFetchController) {
+        try { window.app.epg._activeFetchController.abort(); } catch (e) {}
+      }
+      window.app.epg.isLoading = false;
+      window.app.epg.loadEPG = () => Promise.resolve(true);
       window.app.epg.parseXMLTV(xml);
+      window.app.epg.lastUpdatedMs = Date.now();
       window.app.epg.rebuildAliasesFromLoadedChannels();
       window.app.refreshVisibleEPGLabels();
     }, xmltvBody);
