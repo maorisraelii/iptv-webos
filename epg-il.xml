@@ -8009,11 +8009,11 @@
   </programme>
   <programme channel="ch1167" start="20261225225100 +0000" stop="20261225232100 +0000">
     <title>ציפי שביט - קליפים</title>
-    <desc>ציפי שביט - קליפים כ' עב'.</desc>
+    <desc>ציפי שביט - קליפים כ&#39; עב&#39;.</desc>
   </programme>
   <programme channel="ch1167" start="20261225232100 +0000" stop="20261226001500 +0000">
     <title>חברים</title>
-    <desc>חברים כ' עב'.</desc>
+    <desc>חברים כ&#39; עב&#39;.</desc>
   </programme>
   <programme channel="ch1167" start="20261226001500 +0000" stop="20261226004500 +0000">
     <title>קליפ טיים</title>
@@ -8041,7 +8041,7 @@
   </programme>
   <programme channel="ch1167" start="20261226031700 +0000" stop="20261226033900 +0000">
     <title>עונות השנה - קליפים</title>
-    <desc>עונות השנה - קליפים כ' עב'.</desc>
+    <desc>עונות השנה - קליפים כ&#39; עב&#39;.</desc>
   </programme>
   <programme channel="ch1167" start="20261226033900 +0000" stop="20261226040000 +0000">
     <title>מני ממטרה - קליפים</title>
