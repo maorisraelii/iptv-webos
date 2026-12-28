@@ -18,11 +18,21 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Build webOS Docker image
-        run: docker build -f docker/Dockerfile.webos -t iptv-webos-test .
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build webOS Docker image (cached)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile.webos
+          load: true
+          tags: iptv-webos-test:latest
+          cache-from: type=gha,scope=webos
+          cache-to: type=gha,mode=max,scope=webos
 
       - name: Run webOS E2E test suite in Docker
-        run: docker run --rm --shm-size=1g iptv-webos-test
+        run: docker run --rm --shm-size=1g iptv-webos-test:latest
 
   docker-android:
     name: Android TV Docker Build & E2E Tests
@@ -31,8 +41,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Build Android Docker image (JDK 17 + SDK 34 + Gradle)
-        run: docker build -f docker/Dockerfile.android -t iptv-android-test .
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Android Docker image (JDK 17 + SDK 34 + Gradle, cached)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile.android
+          load: true
+          tags: iptv-android-test:latest
+          cache-from: type=gha,scope=android
+          cache-to: type=gha,mode=max,scope=android
 
       - name: Run Android TV E2E test suite in Docker
-        run: docker run --rm --shm-size=1g iptv-android-test
+        run: docker run --rm --shm-size=1g iptv-android-test:latest
