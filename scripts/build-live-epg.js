@@ -12,9 +12,54 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 
+function decodeXmlEntities(str) {
+  if (!str || typeof str !== 'string') return '';
+  const entityMap = {
+    quot: '"',
+    apos: "'",
+    '#39': "'",
+    lt: '<',
+    gt: '>',
+    amp: '&',
+    nbsp: ' ',
+    mdash: '—',
+    ndash: '–',
+    hellip: '…'
+  };
+  const entityRe = /&(?:(quot|apos|lt|gt|amp|#39|nbsp|mdash|ndash|hellip)|#(\d+)|#x([0-9a-fA-F]+));/g;
+  const decodePass = (txt) =>
+    txt.replace(entityRe, (m, named, dec, hex) => {
+      if (named) return entityMap[named] || m;
+      const cp = dec ? parseInt(dec, 10) : parseInt(hex, 16);
+      if (!isFinite(cp) || cp <= 0 || cp > 0x10ffff) return m;
+      return String.fromCodePoint(cp);
+    });
+  let out = str.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1');
+  out = out.replace(/<br\s*\/?>|<\/p>/gi, ' ').replace(/<[^>]+>/g, ' ');
+  if (out.indexOf('&') !== -1) {
+    for (let pass = 0; pass < 3 && out.indexOf('&') !== -1; pass++) {
+      const next = decodePass(out);
+      if (next === out) break;
+      out = next;
+    }
+    if (out.indexOf('<') !== -1) {
+      out = out.replace(/<br\s*\/?>|<\/p>/gi, ' ').replace(/<[^>]+>/g, ' ');
+    }
+  }
+  // Remove any dangling truncated entity fragment left by an upstream feed (e.g. "&#3" or "&quot")
+  out = out.replace(/&(?:#x?[0-9a-fA-F]*|[a-zA-Z]{1,10})$/, '');
+  return out.replace(/[\r\n\t]+|\s{2,}/g, ' ').trim();
+}
+
+function cleanXmlText(raw, maxLen) {
+  const cleaned = decodeXmlEntities(raw);
+  if (!maxLen || cleaned.length <= maxLen) return cleaned;
+  return cleaned.slice(0, maxLen).replace(/\s+\S*$/, '').trim() + '…';
+}
+
 function escapeXml(str) {
   return String(str || '')
-    .replace(/&(?!(?:amp|lt|gt|quot|apos|#\d+);)/g, '&amp;')
+    .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
@@ -79,7 +124,9 @@ async function main() {
     while ((chM = chBlockRegex.exec(xmlTeam)) !== null) {
       const id = chM[1].trim();
       const body = chM[2];
-      const dispMatches = [...body.matchAll(/<display-name[^>]*>([^<]+)<\/display-name>/g)].map((m) => m[1].trim());
+      const dispMatches = [...body.matchAll(/<display-name[^>]*>([\s\S]*?)<\/display-name>/g)]
+        .map((m) => cleanXmlText(m[1]))
+        .filter(Boolean);
       const isIsrael = isIsraeliChannel(id, dispMatches);
 
       if (isIsrael) {
@@ -114,8 +161,10 @@ async function main() {
       if (!titleMatch) continue;
 
       const descMatch = body.match(/<desc\b[^>]*>([\s\S]*?)<\/desc>/);
-      const title = titleMatch[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim();
-      const desc = descMatch ? descMatch[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim().slice(0, 100) : '';
+      const subTitleMatch = !descMatch ? body.match(/<sub-title\b[^>]*>([\s\S]*?)<\/sub-title>/) : null;
+      const title = cleanXmlText(titleMatch[1]);
+      const rawDesc = descMatch ? descMatch[1] : (subTitleMatch ? subTitleMatch[1] : '');
+      const desc = rawDesc ? cleanXmlText(rawDesc, 1500) : '';
 
       if (!progsByChannel.has(chId)) progsByChannel.set(chId, []);
       progsByChannel.get(chId).push({
@@ -140,7 +189,9 @@ async function main() {
     while ((chM = chBlockRegex.exec(xml)) !== null) {
       const id = chM[1].trim();
       const body = chM[2];
-      const dispMatches = [...body.matchAll(/<display-name[^>]*>([^<]+)<\/display-name>/g)].map((m) => m[1].trim());
+      const dispMatches = [...body.matchAll(/<display-name[^>]*>([\s\S]*?)<\/display-name>/g)]
+        .map((m) => cleanXmlText(m[1]))
+        .filter(Boolean);
       feedChannels.set(id, dispMatches);
     }
 
@@ -176,8 +227,10 @@ async function main() {
       const titleMatch = body.match(/<title\b[^>]*>([\s\S]*?)<\/title>/);
       if (!titleMatch) continue;
       const descMatch = body.match(/<desc\b[^>]*>([\s\S]*?)<\/desc>/);
-      const title = titleMatch[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim();
-      const desc = descMatch ? descMatch[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim().slice(0, 100) : '';
+      const subTitleMatch = !descMatch ? body.match(/<sub-title\b[^>]*>([\s\S]*?)<\/sub-title>/) : null;
+      const title = cleanXmlText(titleMatch[1]);
+      const rawDesc = descMatch ? descMatch[1] : (subTitleMatch ? subTitleMatch[1] : '');
+      const desc = rawDesc ? cleanXmlText(rawDesc, 1500) : '';
 
       if (!targetChannelMap.has(chId)) {
         targetChannelMap.set(chId, new Set(feedNames.length > 0 ? feedNames : [chId]));
@@ -188,9 +241,14 @@ async function main() {
       }
 
       const existing = progsByChannel.get(chId);
-      // Deduplicate: avoid adding if a programme starting within 10 minutes already exists
+      // Deduplicate: if a programme starting within 10 minutes already exists,
+      // upgrade its synopsis if this supplementary feed has a richer/longer description.
       const startPrefix = startStr.slice(0, 12);
-      if (existing.some((p) => p.start.slice(0, 12) === startPrefix)) {
+      const existingProg = existing.find((p) => p.start.slice(0, 12) === startPrefix);
+      if (existingProg) {
+        if (desc && desc.length > (existingProg.desc ? existingProg.desc.length : 0)) {
+          existingProg.desc = desc;
+        }
         continue;
       }
 

@@ -726,7 +726,7 @@ html[dir="ltr"] .channel-vod-badge {
   background-color: var(--bg-panel);
   border: 1px solid var(--border-subtle);
   border-radius: 18px;
-  padding: 14px 20px;
+  padding: 11px 20px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -862,8 +862,8 @@ html[dir="ltr"] .channel-vod-badge {
   background-color: var(--bg-inset);
   border: 1px solid var(--border-subtle);
   border-radius: 13px;
-  padding: 11px 15px;
-  margin-bottom: 8px;
+  padding: 9px 15px;
+  margin-bottom: 6px;
 }
 
 .epg-now-line {
@@ -957,7 +957,7 @@ html[dir="ltr"] .channel-vod-badge {
   line-clamp: 5;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  margin-bottom: 7px;
+  margin-bottom: 5px;
 }
 
 .epg-prev-next-bar {
@@ -4880,6 +4880,11 @@ html.ui-scale-lg .channel-epg-sub { font-size: 20px; }
 html.ui-density-compact.ui-scale-lg .channel-epg-sub { font-size: 18px; }
 html.ui-scale-lg .details-ch-title { font-size: 30px; }
 html.ui-scale-lg .epg-synopsis { font-size: 20px; }
+html.ui-scale-lg:not(.ui-hide-program-strip):not(.ui-list-narrow) .epg-synopsis {
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  line-height: 1.32;
+}
 html.ui-scale-lg .osd-channel-title { font-size: 40px; }
 html.ui-scale-lg .osd-epg-title { font-size: 31px; }
 html.ui-scale-lg .top-nav-btn { font-size: 21px; padding: 8px 16px; }

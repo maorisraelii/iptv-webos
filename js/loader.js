@@ -115,6 +115,35 @@ if (typeof window !== 'undefined' && !window.__ZENPLAY_BOOT_TS) {
   window.addEventListener('load', applyTvViewportScale);
   window.addEventListener('resize', scheduleTvViewportScale);
 
+  // LG webOS background relaunch foregrounding guard:
+  // If an already-installed IPK has handlesRelaunch: true in appinfo.json, clicking the Home
+  // icon while the app is open in the background fires webOSRelaunch and requires explicit
+  // webOSSystem.activate() (webOS 5+) / PalmSystem.activate() (webOS 4.x) to surface the window.
+  function activateWebOSForeground() {
+    try {
+      if (window.webOSSystem && typeof window.webOSSystem.activate === 'function') {
+        window.webOSSystem.activate();
+      } else if (window.PalmSystem && typeof window.PalmSystem.activate === 'function') {
+        window.PalmSystem.activate();
+      }
+    } catch (e) {}
+    try {
+      window.focus();
+    } catch (e) {}
+  }
+  window.__IPTV_ACTIVATE_WEBOS = activateWebOSForeground;
+  document.addEventListener('webOSRelaunch', function () {
+    if (window.app && typeof window.app.handleWebOSRelaunch === 'function') {
+      return;
+    }
+    activateWebOSForeground();
+    try {
+      if (document.body && document.activeElement !== document.body) {
+        document.body.focus();
+      }
+    } catch (e) {}
+  });
+
   function dismissBootSplash() {
     if (splashDismissed) return;
     splashDismissed = true;

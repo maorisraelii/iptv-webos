@@ -5318,17 +5318,21 @@ class IPTVApp {
           } catch (trimErr) {}
           return;
         }
+        if (this.isPowerSaveMode && typeof this.exitPowerSaveMode === 'function') {
+          this.exitPowerSaveMode();
+        }
         if (this.player) {
           this.player.recoverAudioSink();
         }
+        try {
+          window.focus();
+        } catch (focusErr) {}
         if (this.mode === 'SETTINGS' && this.activeSettingsTab === 'turbo') {
           this._startTurboTelemetryLoop();
         }
       });
-      document.addEventListener('webOSRelaunch', () => {
-        if (this.player) {
-          this.player.recoverAudioSink();
-        }
+      document.addEventListener('webOSRelaunch', (ev) => {
+        this.handleWebOSRelaunch(ev);
       });
 
       if (this.otaManager && typeof this.otaManager.applySavedOTABundle === 'function') {
@@ -5337,6 +5341,49 @@ class IPTVApp {
     } catch (initErr) {
       console.error('IPTVApp init error:', initErr);
       this.hideBootSplash();
+    }
+  }
+
+  activateWebOSWindow() {
+    let activated = false;
+    try {
+      if (typeof window !== 'undefined') {
+        if (window.webOSSystem && typeof window.webOSSystem.activate === 'function') {
+          window.webOSSystem.activate();
+          activated = true;
+        } else if (window.PalmSystem && typeof window.PalmSystem.activate === 'function') {
+          window.PalmSystem.activate();
+          activated = true;
+        }
+      }
+    } catch (e) {}
+    try {
+      if (typeof window !== 'undefined' && typeof window.focus === 'function') {
+        window.focus();
+      }
+      if (typeof document !== 'undefined' && document.body && document.activeElement !== document.body && !this.currentFocusedEl) {
+        document.body.focus();
+      }
+    } catch (e) {}
+    return activated;
+  }
+
+  handleWebOSRelaunch() {
+    this.activateWebOSWindow();
+    if (this.isPowerSaveMode && typeof this.exitPowerSaveMode === 'function') {
+      this.exitPowerSaveMode();
+    }
+    this.hideBootSplash();
+    this.invalidatePreviewRectCache();
+    this.updateVideoSurfacePosition(true);
+    if (this.player && typeof this.player.recoverAudioSink === 'function') {
+      this.player.recoverAudioSink();
+    }
+    if (this.epg && typeof this.epg._checkFreshnessAndRollover === 'function') {
+      this.epg._checkFreshnessAndRollover();
+    }
+    if (this.mode === 'SETTINGS' && this.activeSettingsTab === 'turbo') {
+      this._startTurboTelemetryLoop();
     }
   }
 
@@ -6562,7 +6609,6 @@ class IPTVApp {
     }
     if (
       this.mode === 'FULLSCREEN' &&
-      this.isOsdVisible() &&
       !this.isSurfing &&
       !this._osdZappingProgram &&
       this.selectedChannel
@@ -7406,7 +7452,7 @@ class IPTVApp {
         cache.endingSoon = false;
         els.prog.classList.remove('ending-soon');
       }
-      this._setOsdText('desc', els.desc, activeCatchupProg.desc || (epgData && epgData.current ? epgData.current.desc : ''));
+      this._setOsdText('desc', els.desc, activeCatchupProg.desc || 'אין תקציר זמין עבור תוכנית זו.');
     } else if (epgData && epgData.current) {
       if (els.epgBadge) {
         this._setOsdText('epgBadge', els.epgBadge, 'משודר כעת');
@@ -7433,7 +7479,7 @@ class IPTVApp {
         cache.endingSoon = isEndingSoon;
         els.prog.classList.toggle('ending-soon', isEndingSoon);
       }
-      this._setOsdText('desc', els.desc, epgData.current.desc);
+      this._setOsdText('desc', els.desc, epgData.current.desc || 'שידור ישיר בערוץ.');
     }
 
     let schedSource = null;
@@ -7491,6 +7537,9 @@ class IPTVApp {
     const waitMs = typeof duration === 'number' && duration > 0 ? duration : this.getOsdTimeoutMs();
     const osd = this._getOsdEls().osd;
     if (!osd) return;
+    if (this.mode === 'FULLSCREEN' && !this.isSurfing && !this._osdZappingProgram && this.selectedChannel) {
+      this.updateOSD(this.selectedChannel, false);
+    }
     if (osd.classList.contains('hidden')) {
       osd.classList.remove('hidden');
     }
