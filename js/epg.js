@@ -667,6 +667,7 @@ class EPGService {
 
       let latestStopMs = 0;
       let matchedTargetCount = 0;
+      let hasTruncatedLegacyDesc = false;
       const hasTargetFilter = Boolean(this.targetChannelKeys && this.targetChannelKeys.size > 0);
       for (let i = 0; i < data.entries.length; i++) {
         const entry = data.entries[i];
@@ -681,6 +682,15 @@ class EPGService {
             continue;
           }
           if (p.e > latestStopMs) latestStopMs = p.e;
+          if (
+            !hasTruncatedLegacyDesc &&
+            data.descVer !== 2 &&
+            typeof p.d === 'string' &&
+            ((p.d.length >= 96 && p.d.length <= 104 && !/[.!?…"'״׳]$/.test(p.d)) ||
+              /&(?:amp;)?(?:#x?[0-9a-fA-F]*|[a-zA-Z]{1,10})$/.test(p.d))
+          ) {
+            hasTruncatedLegacyDesc = true;
+          }
           progs.push({
             id: chId + '_' + p.s,
             title: this._internTitle(this.decodeXmlEntities(p.t || '')),
@@ -719,9 +729,17 @@ class EPGService {
         }
       }
 
-      // If cached data has NO live coverage, NO valid programmes, or 0 target-channel matches,
-      // force immediate background network refresh.
-      if (this.programmesByChannel.size === 0 || latestStopMs < nowMs || !this.hasLiveCoverage(nowMs) || (hasTargetFilter && matchedTargetCount === 0)) {
+      // If cached data has NO live coverage, NO valid programmes, 0 target-channel matches,
+      // was saved in minimal (description-stripped) mode, or contains legacy 100-char truncated synopses,
+      // force immediate background network refresh while still rendering cached data at 0ms.
+      if (
+        this.programmesByChannel.size === 0 ||
+        latestStopMs < nowMs ||
+        !this.hasLiveCoverage(nowMs) ||
+        (hasTargetFilter && matchedTargetCount === 0) ||
+        data.minimal === true ||
+        (isDefaultCacheReq && hasTruncatedLegacyDesc)
+      ) {
         this.lastUpdatedMs = 0;
       }
 
@@ -752,7 +770,7 @@ class EPGService {
           if (p.stopMs >= minMs && p.startMs <= maxMs) {
             compactList.push({
               t: p.title,
-              d: p.desc ? (p.desc.length > 360 ? p.desc.substring(0, 360).replace(/\s+\S*$/, '') + '...' : p.desc) : '',
+              d: p.desc ? (p.desc.length > 1200 ? p.desc.substring(0, 1200).replace(/\s+\S*$/, '') + '…' : p.desc) : '',
               s: p.startMs,
               e: p.stopMs
             });
@@ -787,6 +805,7 @@ class EPGService {
       const payload = JSON.stringify({
         url: cacheKeyUrl,
         updatedAt: this.lastUpdatedMs,
+        descVer: 2,
         entries: entries,
         aliases: aliases
       });
@@ -796,28 +815,60 @@ class EPGService {
       console.warn('saveToLocalCache storage error, attempting minimal compaction:', e);
       try {
         const nowMin = Date.now() - 2 * 3600000;
-        const minimalEntries = [];
+        const compactEntries = [];
         this.programmesByChannel.forEach((list, chId) => {
           if (!chId || chId.indexOf('gen_') === 0 || !Array.isArray(list) || list.length === 0) return;
           const startIdx = this._findLowerBoundStartMs(list, nowMin);
           const fromIdx = startIdx > 0 ? startIdx - 1 : 0;
-          const active = list.slice(fromIdx, fromIdx + 12);
+          const active = list.slice(fromIdx, fromIdx + 8);
           if (active.length > 0) {
-            minimalEntries.push([
+            compactEntries.push([
               chId,
-              active.map((p) => ({ t: p.title, d: '', s: p.startMs, e: p.stopMs }))
+              active.map((p) => ({
+                t: p.title,
+                d: p.desc ? (p.desc.length > 360 ? p.desc.substring(0, 360).replace(/\s+\S*$/, '') + '…' : p.desc) : '',
+                s: p.startMs,
+                e: p.stopMs
+              }))
             ]);
           }
         });
-        localStorage.setItem(
-          this.EPG_CACHE_KEY,
-          JSON.stringify({
-            url: cacheKeyUrl,
-            updatedAt: Date.now(),
-            entries: minimalEntries,
-            aliases: []
-          })
-        );
+        try {
+          localStorage.setItem(
+            this.EPG_CACHE_KEY,
+            JSON.stringify({
+              url: cacheKeyUrl,
+              updatedAt: Date.now(),
+              descVer: 2,
+              entries: compactEntries,
+              aliases: []
+            })
+          );
+        } catch (compactErr) {
+          const minimalEntries = [];
+          this.programmesByChannel.forEach((list, chId) => {
+            if (!chId || chId.indexOf('gen_') === 0 || !Array.isArray(list) || list.length === 0) return;
+            const startIdx = this._findLowerBoundStartMs(list, nowMin);
+            const fromIdx = startIdx > 0 ? startIdx - 1 : 0;
+            const active = list.slice(fromIdx, fromIdx + 12);
+            if (active.length > 0) {
+              minimalEntries.push([
+                chId,
+                active.map((p) => ({ t: p.title, d: '', s: p.startMs, e: p.stopMs }))
+              ]);
+            }
+          });
+          localStorage.setItem(
+            this.EPG_CACHE_KEY,
+            JSON.stringify({
+              url: cacheKeyUrl,
+              updatedAt: Date.now(),
+              minimal: true,
+              entries: minimalEntries,
+              aliases: []
+            })
+          );
+        }
       } catch (inner) {}
     }
   }
@@ -1481,14 +1532,18 @@ class EPGService {
       return String.fromCharCode(cp);
     });
     if (out.indexOf('&') !== -1) {
-      out = decodePass(out);
-      // Handle double-encoded entities (e.g. &amp;quot; -> &quot; -> ")
-      if (out.indexOf('&') !== -1) {
-        out = decodePass(out);
+      for (let pass = 0; pass < 3 && out.indexOf('&') !== -1; pass++) {
+        const next = decodePass(out);
+        if (next === out) break;
+        out = next;
       }
       // Strip HTML tags that were entity-encoded (e.g. &lt;br/&gt;)
       if (out.indexOf('<') !== -1) {
         out = out.replace(XML_BR_RE, ' ').replace(XML_TAG_RE, ' ');
+      }
+      // Strip any dangling truncated entity fragment left by upstream feeds (e.g. "&#3", "&quot")
+      if (out.indexOf('&') !== -1) {
+        out = out.replace(/&(?:#x?[0-9a-fA-F]*|[a-zA-Z]{1,10})$/, '');
       }
     }
     return out.replace(XML_WS_RE, ' ').trim();

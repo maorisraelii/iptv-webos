@@ -1884,6 +1884,7 @@ async function runTests() {
         await verifyVoiceCommandSuite(browser, opts.webRoot, sampleM3u25, cached25, pass);
         await verifyAppendDefaultSourceSuite(browser, opts.webRoot, sampleM3u25, cached25, pass);
         await verifyInstantProgramEpisodesSuite(browser, opts.webRoot, sampleM3u25, cached25, pass);
+        await verifyFullSynopsisAndWebosRelaunchSuite(browser, opts.webRoot, opts.repoRoot, sampleM3u25, cached25, pass);
       } finally {
         server.close();
       }
@@ -3872,6 +3873,155 @@ async function verifyInstantProgramEpisodesSuite(browser, webRoot, sampleM3u25, 
       await page.close();
       pass('webos-perf-turbo-virtual-list', '⚡ ביצועים tab, 4 presets, telemetry & 500-ch virtual list (' + vRes.initialDomCount + ' DOM rows, ' + vRes.avgStepMs.toFixed(2) + 'ms/step) verified');
     }
+  } finally {
+    server.close();
+  }
+}
+
+async function verifyFullSynopsisAndWebosRelaunchSuite(browser, webRoot, repoRoot, sampleM3u25, cached25, pass) {
+  // 1. Static assertions: appinfo.json handlesRelaunch & build-live-epg.js must never truncate desc at 100 chars
+  const appInfo = JSON.parse(fs.readFileSync(path.join(webRoot, 'appinfo.json'), 'utf8'));
+  assert.strictEqual(appInfo.handlesRelaunch, false, 'appinfo.json handlesRelaunch must be false so webOS foregrounds background app on icon click');
+  const builderPath = path.join(repoRoot, 'scripts', 'build-live-epg.js');
+  if (fs.existsSync(builderPath)) {
+    const builderSrc = fs.readFileSync(builderPath, 'utf8');
+    assert.strictEqual(builderSrc.indexOf('.slice(0, 100)'), -1, 'build-live-epg.js must not hard-truncate synopses at 100 chars');
+  }
+
+  const longSyn =
+    'מחלקת החקירות הרפואיות מפנה את החקירה לד"ר הרננדז, בעוד פורד מגלה תגלית מטלטלת ' +
+    'שמשנה לחלוטין את כיוון החקירה בבית החולים המרכזי. במקביל, תלונת בריאות חדשה ' +
+    'מגיעה לשולחנה של המנהלת ומאלצת את הצוות להתמודד עם דילמה מוסרית קשה במיוחד ' +
+    'לפני ישיבת הדירקטוריון הגורלית. בסיום הפרק נחשף מידע מפתיע מעברו של הרופא ' +
+    'הבכיר שמטיל צל כבד על כל הממצאים שנאספו עד כה בחקירה ומעמיד את המשך העונה בסימן שאלה גדול.';
+  const nowMs = Date.now();
+  const pad2 = (n) => (n < 10 ? '0' + n : String(n));
+  const fmtXml = (ms) => {
+    const d = new Date(ms);
+    return (
+      d.getUTCFullYear() + pad2(d.getUTCMonth() + 1) + pad2(d.getUTCDate()) +
+      pad2(d.getUTCHours()) + pad2(d.getUTCMinutes()) + pad2(d.getUTCSeconds()) + ' +0000'
+    );
+  };
+  const synXml = [
+    '<?xml version="1.0" encoding="UTF-8"?><tv>',
+    '<channel id="kan11"><display-name>כאן 11</display-name></channel>',
+    '<programme channel="kan11" start="' + fmtXml(nowMs - 7200000) + '" stop="' + fmtXml(nowMs - 3600000) + '"><title>תוכנית קודמת ללא תקציר</title></programme>',
+    '<programme channel="kan11" start="' + fmtXml(nowMs - 1800000) + '" stop="' + fmtXml(nowMs + 1800000) + '"><title>רופאים בחקירה</title><desc><![CDATA[' + longSyn + ']]></desc></programme>',
+    '<programme channel="kan11" start="' + fmtXml(nowMs + 1800000) + '" stop="' + fmtXml(nowMs + 5400000) + '"><title>הפרק הבא</title><desc>תקציר &amp;amp;#34;נקי&amp;amp;#34; &lt;br/&gt; מלא&amp;#3</desc></programme>',
+    '</tv>'
+  ].join('');
+
+  const { server, port } = await createStaticServer({
+    webRoot,
+    sampleM3u: sampleM3u25,
+    extraRoutes: {
+      '/syn-test-epg.xml': { status: 200, contentType: 'application/xml; charset=utf-8', body: synXml }
+    }
+  });
+  try {
+    const { page, pageErrors, consoleErrors } = await openConfiguredPage(browser, port, {
+      width: 1920,
+      height: 1080,
+      setupFn: (sampleUrl, cached) => {
+        window.__TEST_WEBOS_ACTIVATES = 0;
+        window.webOSSystem = {
+          activate: function () { window.__TEST_WEBOS_ACTIVATES++; },
+          close: function () {}
+        };
+        const now = Date.now();
+        localStorage.setItem('zenplay_iptv_sources_v2', JSON.stringify([{ id: 'src_1', name: 'Test', url: sampleUrl, enabled: true }]));
+        localStorage.setItem('zenplay_iptv_cached_lineup_v2', JSON.stringify({ v: 2, updatedAt: now, discoveredEpgUrls: [], rawChannels: cached }));
+      },
+      setupArgs: ['http://127.0.0.1:' + port + '/sample.m3u', cached25.slice(0, 5)]
+    });
+
+    const res = await page.evaluate(async (epgUrl, expectedLen) => {
+      const app = window.app;
+      const epg = app.epg;
+      epg.clearCache();
+      epg.setTargetChannels(app.allChannels);
+      await new Promise((resolve) => {
+        epg.loadEPG(epgUrl, () => resolve(), true, app.allChannels);
+      });
+      app.refreshVisibleEPGLabels();
+      const ch = app.visibleChannels[0];
+      app.previewChannelInfo(ch, false);
+
+      const nn = epg.getNowNext(ch);
+      epg.saveToLocalCache(epgUrl);
+      epg.programmesByChannel.clear();
+      epg.loadFromLocalCache(epgUrl);
+      const nnCached = epg.getNowNext(ch);
+
+      // Re-verify full OSD synopsis after showOSD() & Catch-Up empty synopsis non-leak
+      app.mode = 'FULLSCREEN';
+      app.selectedChannel = ch;
+      app.player.currentChannel = ch;
+      app.player.currentProgramme = {
+        id: 'past_1',
+        title: 'תוכנית קודמת ללא תקציר',
+        desc: '',
+        startMs: Date.now() - 7200000,
+        stopMs: Date.now() - 3600000,
+        startStr: '06:00',
+        stopStr: '07:00'
+      };
+      app.updateOSD(ch, false);
+      const catchupDesc = document.getElementById('osd-epg-desc').textContent;
+      app.player.currentProgramme = null;
+
+      document.getElementById('fullscreen-osd').classList.add('hidden');
+      app._osdLastCache = Object.create(null);
+      document.getElementById('osd-epg-desc').textContent = 'טוען תקציר שידור...';
+      app.showOSD(10000);
+      const osdEl = document.getElementById('osd-epg-desc');
+      const osdTextLen = osdEl.textContent.length;
+      const osdClipped = Math.max(0, osdEl.scrollHeight - osdEl.clientHeight);
+
+      // Verify webOSRelaunch calls webOSSystem.activate() and exits power-save
+      window.__TEST_WEBOS_ACTIVATES = 0;
+      app.isPowerSaveMode = true;
+      document.dispatchEvent(new CustomEvent('webOSRelaunch', { detail: {} }));
+      const webos5Activates = window.__TEST_WEBOS_ACTIVATES;
+      const powerSaveExited = app.isPowerSaveMode === false;
+
+      // Verify legacy webOS 4.x PalmSystem.activate() fallback
+      const savedWebos = window.webOSSystem;
+      window.webOSSystem = undefined;
+      let palmActivates = 0;
+      window.PalmSystem = { activate: function () { palmActivates++; } };
+      document.dispatchEvent(new CustomEvent('webOSRelaunch', { detail: {} }));
+      window.webOSSystem = savedWebos;
+      delete window.PalmSystem;
+
+      return {
+        parsedLen: nn && nn.current ? nn.current.desc.length : 0,
+        cachedLen: nnCached && nnCached.current ? nnCached.current.desc.length : 0,
+        expectedLen,
+        nextDesc: nn && nn.next ? nn.next.desc : '',
+        catchupDesc,
+        osdTextLen,
+        osdClipped,
+        webos5Activates,
+        powerSaveExited,
+        palmActivates
+      };
+    }, 'http://127.0.0.1:' + port + '/syn-test-epg.xml', longSyn.length);
+
+    assert.strictEqual(res.parsedLen, res.expectedLen, 'Full 394-char synopsis must be parsed intact');
+    assert.strictEqual(res.cachedLen, res.expectedLen, 'Full 394-char synopsis must survive localStorage cache roundtrip');
+    assert.strictEqual(res.nextDesc, 'תקציר "נקי" מלא', 'Triple-encoded entities, <br/>, and dangling broken entities must be cleaned');
+    assert.strictEqual(res.catchupDesc, 'אין תקציר זמין עבור תוכנית זו.', 'Catch-Up without synopsis must not leak live show synopsis');
+    assert.strictEqual(res.osdTextLen, res.expectedLen, 'showOSD() must populate full synopsis');
+    assert.strictEqual(res.osdClipped, 0, 'Full OSD synopsis must not clip vertically');
+    assert.strictEqual(res.webos5Activates, 1, 'webOSRelaunch must call webOSSystem.activate()');
+    assert.strictEqual(res.powerSaveExited, true, 'webOSRelaunch must exit power-save mode');
+    assert.strictEqual(res.palmActivates, 1, 'webOSRelaunch must fall back to PalmSystem.activate() on webOS 4.x');
+    assert.strictEqual(pageErrors.length, 0, 'Synopsis & webOS relaunch suite pageerrors: ' + pageErrors.join('; '));
+    assert.strictEqual(consoleErrors.length, 0, 'Synopsis & webOS relaunch suite console errors: ' + consoleErrors.join('; '));
+    await page.close();
+    pass('full-synopsis-and-webos-relaunch', 'Full 394-char synopsis, entity cleanup, cache roundtrip, OSD refresh, and webOS relaunch activation verified');
   } finally {
     server.close();
   }

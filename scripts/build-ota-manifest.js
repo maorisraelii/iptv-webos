@@ -921,6 +921,22 @@ const otaRuntimeWrapper = `
       if (typeof app.guideScope !== 'string') app.guideScope = 'channel';
       if (typeof app.vodOnlyPast !== 'boolean') app.vodOnlyPast = false;
       if (typeof app._lastActivityMs !== 'number') app._lastActivityMs = Date.now();
+      if (!app._webosRelaunchOtaBound && typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+        app._webosRelaunchOtaBound = true;
+        document.addEventListener('webOSRelaunch', function(ev) {
+          if (typeof app.handleWebOSRelaunch === 'function') {
+            app.handleWebOSRelaunch(ev);
+          } else {
+            try {
+              if (window.webOSSystem && typeof window.webOSSystem.activate === 'function') {
+                window.webOSSystem.activate();
+              } else if (window.PalmSystem && typeof window.PalmSystem.activate === 'function') {
+                window.PalmSystem.activate();
+              }
+            } catch (e) {}
+          }
+        });
+      }
 
       if (app.epg) {
         syncClassProto({ prototype: Object.getPrototypeOf(app.epg) }, OtaEPGService);

@@ -1,6 +1,6 @@
 {
   "id": "com.iptv.livetv",
-  "version": "6.2.0",
+  "version": "6.2.1",
   "vendor": "IPTV",
   "type": "web",
   "main": "index.html",
@@ -12,6 +12,6 @@
   "bgColor": "#070b14",
   "resolution": "1920x1080",
   "disableBackHistoryAPI": true,
-  "handlesRelaunch": true,
+  "handlesRelaunch": false,
   "requiredACG": []
 }
