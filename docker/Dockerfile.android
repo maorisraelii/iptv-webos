@@ -37,6 +37,14 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund || npm install --no-audit --no-fund
 
+# Pre-warm Gradle plugins & dependencies in a dedicated cached layer (invalidated only when Gradle configs change)
+COPY android-tv/build.gradle.kts android-tv/settings.gradle.kts android-tv/gradle.properties ./android-tv/
+COPY android-tv/app/build.gradle.kts ./android-tv/app/
+COPY android-installer/build.gradle.kts android-installer/settings.gradle.kts android-installer/gradle.properties ./android-installer/
+COPY android-installer/app/build.gradle.kts ./android-installer/app/
+RUN cd /app/android-tv && gradle dependencies --no-daemon >/dev/null && \
+    cd /app/android-installer && gradle dependencies --no-daemon >/dev/null
+
 COPY . .
 
 # Rebuild OTA manifest, compile both Android APKs, verify signatures, and extract packaged assets/www
